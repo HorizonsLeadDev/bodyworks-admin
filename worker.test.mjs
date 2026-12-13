@@ -15,12 +15,12 @@ const signIn = async (password, ip) => { const r = await raw("POST", "login", nu
 // Pay rules
 assert.equal(commission(1000, "in", "shop"), 400);
 assert.equal(commission(1000, "out", "shop"), 300);
-assert.equal(commission(1000, "out", "home"), 500);
-assert.equal(commission(550, "in", "home"), 275);
+assert.equal(commission(1000, "out", "outbound"), 500);
+assert.equal(commission(550, "in", "outbound"), 275);
 const p = pay([
   { day: "d1", therapist: "Ana", price: 1000, commission: 300 }, { day: "d1", therapist: "Ana", price: 500, commission: 150 }, { day: "d2", therapist: "Ana", price: 1000, commission: 500 },
   { day: "d1", therapist: "Bea", price: 500, commission: 200 }, { day: "d1", therapist: "Bea", price: 500, commission: 200, void: true },
-], [{ therapist: "Bea", amount: 150 }], [{ name: "Ana", type: "out" }, { name: "Bea", type: "in" }]);
+], [{ therapist: "Bea", amount: 150 }], [{ name: "Ana", role: "out" }, { name: "Bea", role: "in" }]);
 assert.deepEqual(p.map(r => [r.name, r.clients, r.commission, r.allowance, r.penalties, r.total]), [["Ana", 3, 950, 300, 0, 1250], ["Bea", 1, 200, 0, 150, 50]]);
 
 // Business day rolls at 6 AM Manila: 1:30 AM on the 14th still counts as the 13th
@@ -44,8 +44,13 @@ console.log("login ok");
 // Owner sets up the shop and the cashier password
 assert.equal(await st("PUT", "services/swedish", boss, { name: "Swedish massage", price: 500 }), 204);
 assert.equal(await st("PUT", "services/old", boss, { name: "Old", price: 1, active: false }), 204);
-assert.equal(await st("PUT", "therapists/ana", boss, { name: "Ana", type: "out" }), 204);
-assert.equal(await st("PUT", "therapists/bea", boss, { name: "Bea", type: "in" }), 204);
+assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out" }), 204);
+assert.equal(await st("PUT", "employees/bea", boss, { name: "Bea", role: "in" }), 204);
+assert.equal(await st("PUT", "employees/cy", boss, { name: "Cy", role: "cashier" }), 204);
+assert.equal(await st("PUT", "employees/dan", boss, { name: "Dan", role: "misc" }), 204);
+assert.equal(await st("PUT", "employees/eve", boss, { name: "Eve", role: "in", active: false }), 204);
+assert.equal(await st("PUT", "employees/x", boss, { name: "X", role: "boss" }), 400);
+assert.equal(await st("PUT", "employees/x", boss, { role: "in" }), 400);
 assert.equal(await st("PUT", "gifts/C1", boss, { type: "Classic", value: 400, status: "active" }), 204);
 assert.equal(await st("PUT", "secrets/x", boss, {}), 404);
 assert.equal(await st("PUT", "services/x", boss, [1]), 400);
@@ -58,8 +63,9 @@ assert.equal((await get("me", cash)).role, "cashier");
 // The cashier only gets the POS
 const pos = await get("pos", cash);
 assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "" }]);
-assert.deepEqual(pos.therapists.map(t => Object.keys(t)), [["id", "name"], ["id", "name"]]); // no type, so no pay rate
-for (const path of ["report?from=2026-01-01&to=2026-12-31", "services", "therapists", "gifts", "expenses", "history", "penalties", "backup"])
+assert.deepEqual(pos.therapists.map(t => t.name).sort(), ["Ana", "Bea"]); // only active therapists, not cashier, misc or removed
+assert.deepEqual(pos.therapists.map(t => Object.keys(t)), [["id", "name"], ["id", "name"]]); // no role, so no pay rate
+for (const path of ["report?from=2026-01-01&to=2026-12-31", "services", "employees", "gifts", "expenses", "history", "penalties", "backup"])
   assert.equal(await st("GET", path, cash), 403, path);
 assert.equal(await st("PUT", "services/swedish", cash, { name: "Swedish massage", price: 1 }), 403);
 assert.equal(await st("PUT", "cashier-password", cash, { password: "takeover" }), 403);
@@ -70,7 +76,9 @@ assert.equal(await st("POST", "sales", cash, { service: "old", therapist: "ana",
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "nobody", pay: "cash" }), 400);
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "ana", pay: "bitcoin" }), 400);
 const s1 = (await (await raw("POST", "sales", cash, { service: "swedish", therapist: "ana", pay: "gcash", price: 1, commission: 0 })).json()).id;
-await raw("POST", "sales", cash, { service: "swedish", therapist: "ana", pay: "cash", where: "home" });
+await raw("POST", "sales", cash, { service: "swedish", therapist: "ana", pay: "cash", where: "outbound" });
+assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "cy", pay: "cash" }), 400); // cashier is not a therapist
+assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "eve", pay: "cash" }), 400); // removed
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "C9" }), 400);
 const s3 = (await (await raw("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "c1" })).json()).id;
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "C1" }), 409);
@@ -79,8 +87,8 @@ assert.equal(today.length, 3);
 assert.ok(today.every(s => !("commission" in s)));
 
 const day = businessDay(), report = await get(`report?from=${day}&to=${day}`, boss);
-assert.deepEqual(report.sales.map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 200, "shop"], [500, 250, "home"]]);
-assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", type: "out", clients: 2, sales: 1000, commission: 400, allowance: 150, penalties: 0, total: 550 });
+assert.deepEqual(report.sales.map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
+assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", clients: 2, sales: 1000, commission: 400, allowance: 150, penalties: 0, total: 550 });
 assert.equal((await get("gifts", boss))[0].status, "used");
 
 // Void frees the gift certificate; the cashier can't void another day's sale

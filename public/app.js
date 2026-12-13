@@ -4,7 +4,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const peso = n => "₱" + Math.round(n).toLocaleString("en-PH");
 const PAY = { cash: "Cash", gcash: "GCash", card: "Card", gift: "Gift certificate" };
-const WHERE = { shop: "In the shop", home: "Home or hotel service" };
+const WHERE = { shop: "In the shop", outbound: "Outbound service" }; // outbound = home or hotel
+const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out therapist", "30% of each service + ₱150 a day"], cashier: ["Cashier", "₱700 a day"], misc: ["Miscellaneous", "₱2,000 a month"] };
 // Expense buttons for the owner. cat is what the reports show; amount pre-fills the usual figure.
 const EXP = [
   { cat: "Laundry", icon: "🧺" }, { cat: "Electricity", icon: "💡", note: "VECO" }, { cat: "Water", icon: "🚰", note: "MCWD" },
@@ -34,7 +35,7 @@ async function start() {
   $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["reports", "Reports"], ["settings", "Settings"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("");
     $("#tabs").onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
@@ -47,7 +48,7 @@ function show(t) {
   $("#bar").hidden = t !== "pos"; $("#msg").textContent = "";
   $("#main").onclick = $("#main").onchange = null;
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, reports: reportsView, settings: settingsView, pos: posView })[t]();
+  ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView })[t]();
 }
 // Risky buttons need a second tap within 4 seconds; no pop-ups
 function confirmTap(b, text) {
@@ -186,10 +187,39 @@ function today() {
   const live = pos.sales.filter(s => !s.void), by = k => live.filter(s => s.pay === k).reduce((a, s) => a + s.price, 0);
   $("#today").innerHTML = !pos.sales.length ? `<p class="muted">No sales yet today.</p>` : `
     <p class="n"><b>${live.length}</b> clients · <b>${peso(live.reduce((a, s) => a + s.price, 0))}</b><br><span class="muted">Cash ${peso(by("cash"))} · GCash ${peso(by("gcash"))} · Card ${peso(by("card"))} · Gift ${peso(by("gift"))}</span></p>
-    <ul class="list">${pos.sales.map(s => `<li><div class="grow ${s.void ? "void" : ""}"><b>${esc(s.service)}</b><br><span class="muted">${new Date(s.at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })} · ${esc(s.therapist)} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${s.where === "home" ? " · Home/hotel" : ""}${s.void ? " · voided" : ""}</span></div>
+    <ul class="list">${pos.sales.map(s => `<li><div class="grow ${s.void ? "void" : ""}"><b>${esc(s.service)}</b><br><span class="muted">${new Date(s.at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })} · ${esc(s.therapist)} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${s.where && s.where !== "shop" ? " · " + WHERE[s.where] : ""}${s.void ? " · voided" : ""}</span></div>
       <span class="n">${peso(s.price)}</span>${s.void ? "" : `<button class="btn danger small" data-void="${s.id}" aria-label="Void ${esc(s.service)}">Void</button>`}</li>`).join("")}</ul>`;
   $("#today").onclick = async e => { const b = e.target.closest("[data-void]"); if (b && confirmTap(b, "Tap again to void")) { await api("POST", `sales/${b.dataset.void}/void`, {}); posView(); } };
 }
+
+// ---------- Owner: employees ----------
+async function staffView() {
+  const all = await api("GET", "employees"), now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
+  $("#main").innerHTML = `
+    <h2 class="ask">Employees</h2>
+    ${now.length ? now.map(e => `<section class="card emp" data-id="${esc(e.id)}"><div class="emp-head"><b>${esc(e.name)}</b><span class="badge ${e.role}">${ROLE[e.role]?.[0] || e.role}</span></div>
+      <details><summary>Change role or remove</summary>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger wide" data-rm>Remove ${esc(e.name)}</button></details></section>`).join("") : `<p class="muted">No employees yet.</p>`}
+    <form class="card" id="adde"><h2>Add an employee</h2><label for="en">Name</label><input id="en" required maxlength="60" autocomplete="off">
+      <p class="ask-sub">Role</p>${roleBtns("", "Role")}<p class="msg err" id="aerr" role="alert"></p><button class="btn huge">Add employee</button></form>
+    ${past.length ? `<details class="card"><summary>Past employees (${past.length})</summary><ul class="list">${past.map(e => `<li data-id="${esc(e.id)}"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${ROLE[e.role]?.[0] || ""}</span></div><button class="btn ghost small" data-back>Bring back</button></li>`).join("")}</ul></details>` : ""}`;
+  const save = e => api("PUT", "employees/" + e.id, e);
+  $("#main").onclick = async ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    const card = b.closest("[data-id]"), emp = card && all.find(x => x.id === card.dataset.id);
+    if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
+    if (b.dataset.role && emp) { await save({ ...emp, role: b.dataset.role }); return staffView(); }
+    if ("rm" in b.dataset && emp && confirmTap(b, "Tap again to remove " + emp.name)) { await save({ ...emp, active: false }); return staffView(); }
+    if ("back" in b.dataset && emp) { await save({ ...emp, active: true }); return staffView(); }
+  };
+  $("#adde").onsubmit = async ev => {
+    ev.preventDefault();
+    const role = $("#adde [aria-pressed=true]")?.dataset.role;
+    if (!role) { $("#aerr").textContent = "Please pick a role."; return; }
+    await save({ id: slug($("#en").value) + "-" + Date.now().toString(36), name: $("#en").value.trim(), role }); staffView();
+  };
+}
+const ROLES = ["in", "out", "cashier", "misc"];
 
 // ---------- Owner: reports (details for whoever helps her) ----------
 let month = monthOf(bizDay());
@@ -216,12 +246,12 @@ async function reportsView() {
       <div class="kpi"><span>Left over</span><b class="n ${total - exp - staff < 0 ? "neg" : ""}">${peso(total - exp - staff)}</b></div>
     </div>
     <div class="card"><h2>Sales by day</h2>${chart(days)}</div>
-    <div class="card scroll"><h2>Therapists' pay</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.type === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
+    <div class="card scroll"><h2>Therapists' pay</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
     <div class="split">
       <div class="card scroll"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
       <div class="card scroll"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
       <div class="card scroll"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
-      <div class="card scroll"><h2>Shop or home/hotel</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll"><h2>In the shop or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
     </div>
     <div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], days.filter(x => x.sales || x.exp).map(x => [x.day.slice(5), x.clients, peso(x.sales), peso(x.exp)]))}</div>
     <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay (commission + allowance − penalties). Voided sales are left out.</p>`;
@@ -240,19 +270,15 @@ function chart(days) {
 
 // ---------- Owner: settings ----------
 async function settingsView() {
-  const [services, therapists, gifts, penalties] = await Promise.all(["services", "therapists", "gifts", "penalties"].map(c => api("GET", c)));
+  const [services, employees, gifts, penalties] = await Promise.all(["services", "employees", "gifts", "penalties"].map(c => api("GET", c)));
+  const therapists = employees.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
   services.sort((a, b) => (a.group || "").localeCompare(b.group || "") || a.price - b.price);
   const recentPen = penalties.filter(p => p.day >= bizDay(31)).sort((a, b) => a.day < b.day ? 1 : -1);
   $("#main").innerHTML = `
     <div class="card"><h2>Cashier password</h2><p class="muted">The cashier signs in on the shop phone with this. Changing it signs out every cashier phone.</p>
       <form class="row" id="cpw"><div><label for="np">New cashier password</label><input id="np" minlength="6" required autocomplete="off"></div><button class="btn">Save</button></form><p class="msg" id="cpwmsg" role="status"></p></div>
-    <div class="card"><h2>Therapists</h2><p class="muted">Stay-in: 40%. Stay-out: 30% plus ${peso(150)} for each day they work. Home or hotel service: 50% for both.</p>
-      <ul class="list">${therapists.map(t => `<li><div class="grow ${t.active === false ? "void" : ""}"><b>${esc(t.name)}</b></div>
-        <select data-type="${esc(t.id)}" aria-label="${esc(t.name)} type" style="width:auto"><option value="in" ${t.type !== "out" ? "selected" : ""}>Stay-in</option><option value="out" ${t.type === "out" ? "selected" : ""}>Stay-out</option></select>
-        <button class="btn ghost small" data-th="${esc(t.id)}">${t.active === false ? "Bring back" : "Remove"}</button></li>`).join("")}</ul>
-      <form class="row" id="addth"><div><label for="tn">Add a therapist</label><input id="tn" required maxlength="60"></div><div><label for="tt">Type</label><select id="tt"><option value="in">Stay-in</option><option value="out">Stay-out</option></select></div><button class="btn">Add</button></form></div>
-    <div class="card"><h2>Penalties</h2><p class="muted">Taken off the therapist's pay for absence or another violation.</p>
-      <form class="row" id="addpen"><div><label for="pt">Therapist</label><select id="pt">${therapists.filter(t => t.active !== false).map(t => `<option>${esc(t.name)}</option>`).join("")}</select></div>
+    <div class="card"><h2>Penalties</h2><p class="muted">Taken off the therapist's pay for absence or another violation. Add or remove therapists on the Employees page.</p>
+      <form class="row" id="addpen"><div><label for="pt">Therapist</label><select id="pt">${therapists.map(t => `<option>${esc(t.name)}</option>`).join("")}</select></div>
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
         <div><label for="pr">Reason</label><select id="pr"><option>Absent</option><option>Violation</option></select></div><button class="btn">Add</button></form>
       ${recentPen.length ? `<ul class="list">${recentPen.map(p => `<li><div class="grow"><b>${esc(p.therapist)}</b><br><span class="muted">${p.day} · ${esc(p.reason)}</span></div><span class="n">${peso(p.amount)}</span><button class="btn danger small" data-pen="${p.id}">Remove</button></li>`).join("")}</ul>` : ""}</div>
@@ -269,18 +295,15 @@ async function settingsView() {
 
   const m = $("#main");
   m.onchange = async e => {
-    if (e.target.dataset.type) { const t = therapists.find(x => x.id === e.target.dataset.type); t.type = e.target.value; return api("PUT", "therapists/" + t.id, t); }
     const tr = e.target.closest("[data-svc]"); if (!tr) return; const s = services.find(x => x.id === tr.dataset.svc), f = e.target.dataset.f;
     s[f] = f === "active" ? e.target.checked : +e.target.value; await api("PUT", "services/" + s.id, s);
   };
   m.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.id === "menu") { for (const [name, price, group] of MENU) await api("PUT", "services/" + slug(name), { name, price, group }); return settingsView(); }
-    if (b.dataset.th) { const t = therapists.find(x => x.id === b.dataset.th); await api("PUT", "therapists/" + t.id, { ...t, active: t.active === false }); return settingsView(); }
     if (b.dataset.pen && confirmTap(b, "Tap again")) { await api("DELETE", "penalties/" + b.dataset.pen); return settingsView(); }
   };
   $("#cpw").onsubmit = async e => { e.preventDefault(); try { await api("PUT", "cashier-password", { password: $("#np").value }); $("#cpwmsg").className = "msg ok"; $("#cpwmsg").textContent = "Saved. Give the new password to the cashier."; $("#np").value = ""; } catch (err) { $("#cpwmsg").className = "msg err"; $("#cpwmsg").textContent = err.message; } };
-  $("#addth").onsubmit = async e => { e.preventDefault(); await api("PUT", "therapists/" + slug($("#tn").value), { name: $("#tn").value.trim(), type: $("#tt").value }); settingsView(); };
   $("#addpen").onsubmit = async e => { e.preventDefault(); await api("PUT", "penalties/" + crypto.randomUUID(), { therapist: $("#pt").value, day: $("#pd").value, amount: +$("#pa").value, reason: $("#pr").value }); settingsView(); };
   $("#addsvc").onsubmit = async e => { e.preventDefault(); await api("PUT", "services/" + slug($("#sn").value), { name: $("#sn").value.trim(), price: +$("#sp").value, group: $("#sg").value.trim() }); settingsView(); };
   $("#addgc").onsubmit = async e => { e.preventDefault(); const [p, type, value] = $("#gt").value.split("|"), a = +$("#gf").value, z = +$("#gto").value;

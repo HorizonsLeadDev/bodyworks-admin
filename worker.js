@@ -6,10 +6,15 @@
 // A login gives an HttpOnly cookie that lasts 60 days, so the shop phone and the owner's device stay signed in.
 // Changing the cashier password signs out every cashier device.
 
-const OWNER_COLS = new Set(["services", "therapists", "gifts", "expenses", "history", "penalties"]);
+const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties"]);
+// Employee roles. Only therapists (stay-in, stay-out) show in the POS and earn commission.
+export const ROLES = ["in", "out", "cashier", "misc"];
+const isTherapist = e => e && e.active !== false && (e.role === "in" || e.role === "out");
+const WHERES = ["shop", "outbound"]; // outbound = home or hotel service
 const PAYS = ["cash", "gcash", "card", "gift"];
-// Pay rules from the owner (Dec 2026): stay-in therapist 40%, stay-out 30% plus a daily allowance, home or hotel service 50% for either
-export const RATE = { in: 0.4, out: 0.3, home: 0.5 };
+// Pay rules from the owner (Dec 2026): stay-in therapist 40%, stay-out 30% plus a daily allowance, home or hotel service 50% for either.
+// Cashier (P700 a day) and miscellaneous staff (P2,000 a month) are paid as expenses.
+export const RATE = { in: 0.4, out: 0.3, outbound: 0.5 };
 export const ALLOWANCE = 150;
 const SESSION_DAYS = 60, MAX_FAILS = 8, LOCK_MIN = 15;
 
@@ -30,17 +35,17 @@ const str = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
 const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
-export const commission = (price, type, where) => Math.round(price * (where === "home" ? RATE.home : RATE[type] ?? RATE.in));
+export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
 
 // Therapist pay for a set of sales: commission, plus the allowance for each day a stay-out therapist worked, minus penalties
-export function pay(sales, penalties, therapists) {
+export function pay(sales, penalties, employees) {
   const out = {};
   const row = name => out[name] ||= { name, clients: 0, sales: 0, commission: 0, days: new Set(), penalties: 0 };
   for (const s of sales) if (!s.void) { const r = row(s.therapist); r.clients++; r.sales += s.price; r.commission += s.commission || 0; r.days.add(s.day); }
   for (const p of penalties) row(p.therapist).penalties += +p.amount || 0;
   return Object.values(out).map(r => {
-    const t = therapists.find(t => t.name === r.name), allowance = t?.type === "out" ? r.days.size * ALLOWANCE : 0;
-    return { name: r.name, type: t?.type || "in", clients: r.clients, sales: r.sales, commission: r.commission, allowance, penalties: r.penalties, total: r.commission + allowance - r.penalties };
+    const t = employees.find(t => t.name === r.name), allowance = t?.role === "out" ? r.days.size * ALLOWANCE : 0;
+    return { name: r.name, role: t?.role || "in", clients: r.clients, sales: r.sales, commission: r.commission, allowance, penalties: r.penalties, total: r.commission + allowance - r.penalties };
   }).sort((a, b) => b.sales - a.sales);
 }
 
@@ -89,17 +94,17 @@ async function api(req, env, me, col, id, sub, url) {
     return json({
       day,
       services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "" })),
-      therapists: (await all(env, "therapists")).filter(t => t.active !== false).map(t => ({ id: t.id, name: t.name })),
+      therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
     });
   }
 
   if (col === "sales" && method === "POST" && !id) {
-    const d = await body(), svc = await get(env, "services", str(d.service, 64)), th = await get(env, "therapists", str(d.therapist, 64));
+    const d = await body(), svc = await get(env, "services", str(d.service, 64)), th = await get(env, "employees", str(d.therapist, 64));
     if (!svc || svc.active === false) return fail("Pick a service", 400);
-    if (!th || th.active === false) return fail("Pick a therapist", 400);
+    if (!isTherapist(th)) return fail("Pick a therapist", 400);
     if (!PAYS.includes(d.pay)) return fail("Pick a payment", 400);
-    const where = d.where === "home" ? "home" : "shop";
+    const where = WHERES.includes(d.where) ? d.where : "shop";
     let gift = "";
     if (d.pay === "gift") {
       gift = str(d.gift, 16).toUpperCase();
@@ -109,7 +114,7 @@ async function api(req, env, me, col, id, sub, url) {
       // ponytail: read-then-write, two phones redeeming the same code in the same second could both pass; fine for one front desk
     }
     const sid = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), price = Number(svc.price) || 0;
-    await put(env, "sales", sid, { day, at, service: svc.name, price, where, commission: commission(price, th.type, where), therapist: th.name, pay: d.pay, gift, by: me.role });
+    await put(env, "sales", sid, { day, at, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift, by: me.role });
     if (gift) await put(env, "gifts", gift, { ...(await get(env, "gifts", gift)), status: "used", usedOn: day, sale: sid });
     return json({ id: sid }, 201);
   }
@@ -131,13 +136,19 @@ async function api(req, env, me, col, id, sub, url) {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");
     if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
     const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to);
-    return json({ sales, penalties, expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "therapists")) });
+    return json({ sales, penalties, expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees")) });
   }
   if (col === "cashier-password" && method === "PUT") {
     const pw = str((await body()).password, 200);
     if (pw.length < 6) return fail("Use at least 6 characters", 400);
     const salt = crypto.randomUUID(), gen = ((await get(env, "settings", "cashier"))?.gen || 0) + 1;
     await put(env, "settings", "cashier", { salt, hash: await pbkdf2(pw, salt), gen, set: businessDay() });
+    return ok();
+  }
+  if (col === "employees" && method === "PUT" && id) {
+    const d = await body(), name = str(d.name, 60);
+    if (!name || !ROLES.includes(d.role)) return fail("Name and role required", 400);
+    await put(env, "employees", id, { name, role: d.role, active: d.active !== false, since: str(d.since, 10) || businessDay() });
     return ok();
   }
   if (OWNER_COLS.has(col)) {
@@ -147,7 +158,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "backup" && method === "GET") {
     const out = {};
-    for (const c of ["services", "therapists", "gifts", "sales", "expenses", "penalties", "history"]) out[c] = await all(env, c);
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);

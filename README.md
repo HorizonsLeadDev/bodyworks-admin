@@ -2,16 +2,17 @@
 
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
-- **POS** for the cashier, phone-first: pick service, where (shop or home/hotel), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
+- **POS** for the cashier, phone-first: pick service, where (in the shop or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what to pay each therapist today, and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
   - Reports: the detail by month for whoever helps her (therapists' pay, services, expenses, payments, day by day).
-  - Settings: cashier password, therapists (stay-in or stay-out), penalties, prices, gift certificate codes, backup.
+  - Employees: add, remove and set roles (stay-in, stay-out, cashier, miscellaneous). Only therapists show in the POS.
+  - Settings: cashier password, penalties, prices, gift certificate codes, backup.
 
 ## Pay rules (in worker.js, `RATE` and `ALLOWANCE`)
 - Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer.
-- Home or hotel service: 50% for either.
+- Outbound service (home or hotel): 50% for either.
 - Penalties (₱150 for an absence or violation) are entered in Settings and taken off that therapist's pay.
 - Commission is worked out on the server when the sale is recorded, so changing a rule only affects new sales.
 - Receptionist (₱700 a day) and cleaner (₱2,000 a month) are entered as expenses; their buttons pre-fill those amounts.

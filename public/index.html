@@ -85,8 +85,8 @@ svg.chart line{stroke:var(--line)}
 body.big{font-size:20px}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:62px}
-body.big nav.tabs{display:grid;grid-template-columns:repeat(4,1fr);padding:8px}
-body.big nav.tabs button{font-size:1rem;min-height:52px;padding:8px 4px}
+body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px 4px}
+body.big nav.tabs button{font-size:clamp(.8rem,3.6vw,1rem);min-height:52px;padding:8px 2px}
 body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
 body.big .btn.small{min-height:48px;font-size:.95rem}
@@ -128,6 +128,15 @@ body.big .money input,.money input{border:0;font:500 2.2rem Poppins,sans-serif;m
 .done .tick{display:inline-grid;place-items:center;width:110px;height:110px;border-radius:50%;background:var(--good);color:#fff;font-size:4rem;margin-bottom:10px}
 .done h2{font-size:2rem}
 .done p{font-size:1.3rem;margin:8px 0 24px}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 16px}
+.roles button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:76px;padding:10px 12px;border:2px solid var(--line);border-radius:14px;background:#fff;text-align:left;cursor:pointer}
+.roles button small{color:var(--muted);font-size:.85rem}
+.roles button[aria-pressed=true]{border-color:var(--teal);background:var(--teal-soft)}
+.emp-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.emp-head b{font:500 1.25rem Poppins,sans-serif}
+.badge{padding:4px 12px;border-radius:99px;font-size:.85rem;font-weight:700;background:var(--teal-soft);color:var(--teal);white-space:nowrap}
+.badge.cashier{background:#f4ebe0;color:#7a5a32}.badge.misc{background:#eceef3;color:var(--ink)}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--teal)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>
 </head>
