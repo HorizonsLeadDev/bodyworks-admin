@@ -16,6 +16,8 @@ const PAYS = ["cash", "gcash", "card", "gift"];
 // Cashier (P700 a day) and miscellaneous staff (P2,000 a month) are paid as expenses.
 export const RATE = { in: 0.4, out: 0.3, outbound: 0.5 };
 export const ALLOWANCE = 150;
+// Senior citizen / PWD discount (RA 9994, RA 10754): 20% off, with the ID number kept on the sale. Commission is on the discounted price.
+export const DISCOUNT = 0.2;
 const SESSION_DAYS = 60, MAX_FAILS = 8, LOCK_MIN = 15;
 
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -80,7 +82,7 @@ async function login(req, env) {
 }
 
 // What the cashier may see of a sale: no commission
-const cashierSale = s => ({ id: s.id, order: s.order || s.id, at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
+const cashierSale = s => ({ id: s.id, order: s.order || s.id, disc: s.disc || "", at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
 
 async function api(req, env, me, col, id, sub, url) {
   const owner = me.role === "owner", method = req.method;
@@ -109,7 +111,9 @@ async function api(req, env, me, col, id, sub, url) {
       const svc = await get(env, "services", str(it?.service, 64)), th = await get(env, "employees", str(it?.therapist, 64));
       if (!svc || svc.active === false) return fail("Pick a service", 400);
       if (!isTherapist(th)) return fail("Pick a therapist", 400);
-      items.push({ svc, th });
+      const disc = ["senior", "pwd"].includes(it.disc) ? it.disc : "", idNo = str(it.idNo, 30);
+      if (disc && !idNo) return fail("Enter the senior or PWD ID number", 400);
+      items.push({ svc, th, disc, idNo });
     }
     if (!PAYS.includes(d.pay)) return fail("Pick a payment", 400);
     const where = WHERES.includes(d.where) ? d.where : "shop";
@@ -122,10 +126,10 @@ async function api(req, env, me, col, id, sub, url) {
       // ponytail: read-then-write, two phones redeeming the same code in the same second could both pass; fine for one front desk
     }
     const order = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), ids = [];
-    for (const [i, { svc, th }] of items.entries()) {
-      const sid = crypto.randomUUID(), price = Number(svc.price) || 0;
+    for (const [i, { svc, th, disc, idNo }] of items.entries()) {
+      const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role });
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     if (gift) await put(env, "gifts", gift, { ...(await get(env, "gifts", gift)), status: "used", usedOn: day, sale: ids[0] });

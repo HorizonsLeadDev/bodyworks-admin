@@ -87,13 +87,19 @@ assert.equal(await st("POST", "sales", cash, { items: [], pay: "cash" }), 400);
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "cy" }], pay: "cash" }), 400);
 const couple = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "bea" }], pay: "card" })).json();
 assert.equal(couple.ids.length, 2);
+// Senior/PWD: 20% off, ID number required, commission on the discounted price
+assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior" }], pay: "cash" }), 400);
+const sen = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior", idNo: "SC-12345" }], pay: "cash" })).json();
+const senSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === sen.id);
+assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [400, 500, 160, "senior", "SC-12345"]);
+assert.equal(await st("POST", `sales/${sen.id}/void`, cash, {}), 204); // keep the rest of the test's totals unchanged
 const today = (await get("pos", cash)).sales;
-assert.equal(today.length, 5);
+assert.equal(today.length, 6); // includes the voided senior sale
 assert.equal(today.filter(s => s.order === couple.order).length, 2);
 assert.ok(today.every(s => !("commission" in s)));
 
 const day = businessDay(), report = await get(`report?from=${day}&to=${day}`, boss);
-assert.deepEqual(report.sales.map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 150, "shop"], [500, 200, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
+assert.deepEqual(report.sales.filter(s => !s.void).map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 150, "shop"], [500, 200, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
 assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", clients: 3, sales: 1500, commission: 550, allowance: 150, penalties: 0, total: 700 });
 assert.equal((await get("gifts", boss))[0].status, "used");
 

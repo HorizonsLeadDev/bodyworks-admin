@@ -13,6 +13,7 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
 ## Pay rules (in worker.js, `RATE` and `ALLOWANCE`)
 - Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer.
 - Outbound service (home or hotel): 50% for either.
+- Senior citizen / PWD: 20% off the service price for that person, ID number required and kept on the sale. Commission is on the discounted price.
 - Penalties (₱150 for an absence or violation) are entered in Settings and taken off that therapist's pay.
 - Commission is worked out on the server when the sale is recorded, so changing a rule only affects new sales.
 - Receptionist (₱700 a day) and cleaner (₱2,000 a month) are entered as expenses; their buttons pre-fill those amounts.
