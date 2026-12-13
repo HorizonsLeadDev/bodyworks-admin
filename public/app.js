@@ -33,13 +33,13 @@ let me, tab;
 async function start() {
   try { me = await api("GET", "me"); } catch { return; }
   document.body.classList.toggle("big", me.role === "owner");
-  $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
+  $("#who").innerHTML = `${me.role === "cashier" ? `<span class="role">Cashier</span>` : ""}<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
+    const tabs = [["today", "Today", "🏠"], ["expense", "Expenses", "🧾"], ["staff", "Employees", "👥"], ["reports", "Reports", "📊"], ["settings", "Settings", "⚙️"]];
     $("#tabs").hidden = false;
-    $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("");
-    $("#tabs").onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
+    $("#tabs").innerHTML = tabs.map(([k, l, i]) => `<button data-tab="${k}"><span class="ti" aria-hidden="true">${i}</span>${l}</button>`).join("");
+    $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
     show(location.hash.slice(1) || "today");
   } else show("pos");
 }
@@ -51,6 +51,15 @@ function show(t) {
   scrollTo(0, 0);
   ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView })[t]();
 }
+function toast(text) {
+  const t = $("#toast"); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3500);
+}
+// Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
+addEventListener("unhandledrejection", e => {
+  if (/sign in/i.test(e.reason?.message || "")) return;
+  $("#oops").hidden = false;
+});
 // Risky buttons need a second tap within 4 seconds; no pop-ups
 function confirmTap(b, text) {
   if (b.dataset.armed) return true;
@@ -85,7 +94,7 @@ async function todayView(quiet) {
     return { sales, people, spent, staff, left: sales - spent - staff }; };
   const a = sum(t), b = sum(mo);
   $("#main").innerHTML = `
-    <p class="hello">${longDate(d)}</p>
+    <p class="hello">${longDate(d)}<small class="muted">Updated ${new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}</small></p>
     <div class="big-cards">
       <div class="big-card in"><span>Money in today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
       <div class="big-card out"><span>Spent today</span><b class="n">${peso(a.spent)}</b></div>
@@ -159,18 +168,25 @@ async function posView() {
       `<button class="pick" data-k="service" data-v="${esc(s.id)}"><b>${esc(s.name)}</b><span class="n">${peso(s.price)}</span></button>`).join("")}</div>`).join("")}
     <p class="step" id="s2">2. Therapist</p>
     <div class="chips" role="group" aria-labelledby="s2">${pos.therapists.map(t => `<button class="pick" data-k="therapist" data-v="${esc(t.id)}"><b>${esc(t.name)}</b></button>`).join("") || `<span class="muted">No therapists yet.</span>`}</div>
-    <p class="step" id="sd">Discount</p>
+    <p class="step" id="sd">3. Discount <span class="opt">if any</span></p>
     <div class="chips" role="group" aria-labelledby="sd">${Object.entries(DISC).map(([k, l]) => `<button class="pick" data-k="disc" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
     <div id="idbox" hidden><label for="idno">ID number</label><input id="idno" autocomplete="off" maxlength="30" placeholder="From the senior or PWD ID"></div>
     <button class="btn ghost wide" id="more" style="margin-top:14px">＋ Add another person to this order</button>
-    <p class="step" id="s3">3. Where</p>
+    <p class="step" id="s3">4. Where</p>
     <div class="chips" role="group" aria-labelledby="s3">${Object.entries(WHERE).map(([k, l]) => `<button class="pick" data-k="where" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
-    <p class="step" id="s4">4. Payment</p>
+    <p class="step" id="s4">5. Payment</p>
     <div class="chips" role="group" aria-labelledby="s4">${Object.entries(PAY).map(([k, l]) => `<button class="pick" data-k="pay" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
     <div id="giftbox" hidden><label for="gift">Gift certificate code</label><input id="gift" placeholder="e.g. C12" autocapitalize="characters" autocomplete="off"></div>
-    <div class="card" style="margin-top:24px"><h2>Today <span class="muted n" style="font-size:.9rem">${pos.day}</span></h2><div id="today"></div></div>`;
+    <details class="card" id="todaybox" style="margin-top:24px"><summary id="todaysum">Today's sales</summary><div id="today"></div></details>`;
   $("#main").onclick = e => {
-    const b = e.target.closest(".pick"); if (b) { pick[b.dataset.k] = b.dataset.v; return paint(); }
+    const b = e.target.closest(".pick");
+    if (b) {
+      pick[b.dataset.k] = b.dataset.v; paint();
+      // Move the next step into view so the cashier scrolls less
+      const next = b.dataset.k === "service" && !pick.therapist ? "#s2" : b.dataset.k === "therapist" ? "#sd" : b.dataset.k === "pay" && pick.pay === "gift" ? "#giftbox" : "";
+      if (next) $(next).scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
     const x = e.target.closest("[data-drop]"); if (x) { order.splice(+x.dataset.drop, 1); paint(); }
   };
@@ -190,10 +206,11 @@ function paint() {
   const needId = pick.disc && !$("#idno").value.trim();
   $("#more").disabled = !(pick.service && pick.therapist) || needId;
   $("#cart").innerHTML = order.length ? `<div class="card cart"><h2>This order</h2><ul class="list">${order.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><br><span class="muted">${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</span></div><span class="n">${peso(priceOf(it))}</span><button class="btn danger small" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">Take out</button></li>`).join("")}</ul>
-    <p class="muted">Now pick the next service and therapist${order.length ? ", or go to step 3 if that's everyone" : ""}.</p></div>` : "";
+    <p class="muted">Now pick the next service and therapist${order.length ? ", or go to step 4 if that's everyone" : ""}.</p></div>` : "";
   const list = items(), total = list.reduce((a, it) => a + priceOf(it), 0), half = pick.service && !pick.therapist;
   const ready = list.length && !half && !needId && pick.pay && (pick.pay !== "gift" || $("#gift").value.trim());
   $("#sell").disabled = !ready;
+  $("#sum").textContent = [...list.map(it => `${svcOf(it.service).name} (${thOf(it.therapist).name})`), half ? svcOf(pick.service).name + " (pick therapist)" : "", pick.pay ? PAY[pick.pay] : "", pick.where === "outbound" ? "Outbound" : ""].filter(Boolean).join(" · ");
   $("#sell").textContent = half ? "Pick a therapist" : needId ? "Enter the ID number" : !list.length ? "Pick a service" : !pick.pay ? "Pick a payment" : !ready ? "Enter the gift code"
     : `Record sale · ${list.length > 1 ? list.length + " services · " : ""}${peso(total)}`;
 }
@@ -201,12 +218,13 @@ async function sell() {
   const msg = $("#msg"), list = items(), total = list.reduce((a, it) => a + priceOf(it), 0); $("#sell").disabled = true;
   try {
     await api("POST", "sales", { items: list, where: pick.where, pay: pick.pay, gift: $("#gift").value });
-    msg.className = "msg ok"; msg.textContent = `Saved: ${list.map(it => svcOf(it.service).name).join(" + ")}, ${peso(total)}.`;
-    await posView(); scrollTo({ top: 0, behavior: "smooth" });
+    msg.textContent = ""; await posView(); scrollTo({ top: 0, behavior: "smooth" });
+    toast(`✓ Saved · ${peso(total)}`);
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; paint(); }
 }
 function today() {
   const live = pos.sales.filter(s => !s.void), by = k => live.filter(s => s.pay === k).reduce((a, s) => a + s.price, 0);
+  $("#todaysum").innerHTML = `Today's sales <span class="muted n">· ${live.length} ${live.length === 1 ? "client" : "clients"} · ${peso(live.reduce((a, s) => a + s.price, 0))}</span>`;
   $("#today").innerHTML = !pos.sales.length ? `<p class="muted">No sales yet today.</p>` : `
     <p class="n"><b>${live.length}</b> clients · <b>${peso(live.reduce((a, s) => a + s.price, 0))}</b><br><span class="muted">Cash ${peso(by("cash"))} · GCash ${peso(by("gcash"))} · Card ${peso(by("card"))} · Gift ${peso(by("gift"))}</span></p>
     <ul class="list">${pos.sales.map(s => `<li><div class="grow ${s.void ? "void" : ""}"><b>${esc(s.service)}</b><br><span class="muted">${new Date(s.at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })} · ${esc(s.therapist)} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${s.where && s.where !== "shop" ? " · " + WHERE[s.where] : ""}${s.disc ? " · " + DISC[s.disc] : ""}${s.void ? " · voided" : ""}</span></div>
@@ -247,8 +265,9 @@ const ROLES = ["in", "out", "cashier", "misc"];
 let month = monthOf(bizDay());
 async function reportsView() {
   const from = `${month}-01`, to = lastDay(month), last = +to.slice(8);
-  $("#main").innerHTML = `<div class="row" style="margin-bottom:14px"><div><label for="mo">Month</label><input type="month" id="mo" value="${month}"></div></div><div id="dash"><p class="muted">Loading…</p></div>`;
-  $("#mo").onchange = e => { if (e.target.value) { month = e.target.value; reportsView(); } };
+  const label = new Date(from + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" }), isNow = month === monthOf(bizDay());
+  $("#main").innerHTML = `<div class="monthnav"><button class="btn ghost" data-m="-1" aria-label="Previous month">‹</button><h2 aria-live="polite">${label}</h2><button class="btn ghost" data-m="1" aria-label="Next month" ${isNow ? "disabled" : ""}>›</button></div><div id="dash"><p class="muted">Loading…</p></div>`;
+  $("#main").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; const [y, m] = month.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + +b.dataset.m, 1)); month = d.toISOString().slice(0, 7); reportsView(); };
   const d = await api("GET", `report?from=${from}&to=${to}`), sales = d.sales.filter(s => !s.void);
   const days = Array.from({ length: last }, (_, i) => ({ day: `${month}-${String(i + 1).padStart(2, "0")}`, sales: 0, clients: 0, exp: 0 }));
   const at = k => days[+k.slice(8) - 1];
