@@ -74,9 +74,9 @@ function login() {
 }
 
 // ---------- Owner: Today ----------
-async function todayView() {
+async function todayView(quiet) {
   const d = bizDay(), m = monthOf(d);
-  $("#main").innerHTML = `<p class="muted">Loading…</p>`;
+  if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
   const [t, mo] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${m}-01&to=${lastDay(m)}`)]);
   const sum = r => { const live = r.sales.filter(s => !s.void), hist = r.history;
     const sales = live.reduce((a, s) => a + s.price, 0) + hist.reduce((a, h) => a + (+h.sales || 0), 0), people = live.length + hist.reduce((a, h) => a + (+h.clients || 0), 0);
@@ -327,7 +327,7 @@ async function settingsView() {
 }
 
 // The owner's Today screen refreshes itself every minute and when she comes back to the app, so new sales show without reloading
-setInterval(() => tab === "today" && !document.hidden && todayView(), 60e3);
-document.addEventListener("visibilitychange", () => tab === "today" && !document.hidden && todayView());
+setInterval(() => tab === "today" && !document.hidden && todayView(true), 60e3);
+document.addEventListener("visibilitychange", () => tab === "today" && !document.hidden && todayView(true));
 
 start();
