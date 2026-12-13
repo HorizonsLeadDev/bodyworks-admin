@@ -119,6 +119,7 @@ async function todayView(quiet) {
     const spent = r.expenses.reduce((a, e) => a + (+e.amount || 0), 0), staff = r.pay.reduce((a, p) => a + p.total, 0);
     return { sales, people, spent, staff, left: sales - spent - staff }; };
   const a = sum(t), b = sum(mo);
+  const ly = await api("GET", `report?from=${yearBack(m + "-01")}&to=${yearBack(d)}`).catch(() => null), lastYear = ly && sum(ly).sales;
   $("#main").innerHTML = `
     <p class="hello">${longDate(d)}<small class="muted">Updated ${new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}</small></p>
     <div class="big-cards">
@@ -132,6 +133,7 @@ async function todayView(quiet) {
     <section class="card"><h2>${new Date(d + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" })} so far</h2>
       <dl class="sums">
         <div><dt>Money in</dt><dd class="n">${peso(b.sales)}</dd></div>
+        ${lastYear ? `<div><dt>Same days last year</dt><dd class="n">${peso(lastYear)} <small class="${b.sales >= lastYear ? "up" : "down"}">${b.sales >= lastYear ? "▲" : "▼"} ${Math.abs(Math.round((b.sales / lastYear - 1) * 100))}%</small></dd></div>` : ""}
         <div><dt>Spent</dt><dd class="n">${peso(b.spent)}</dd></div>
         <div><dt>Therapists' pay</dt><dd class="n">${peso(b.staff)}</dd></div>
         <div class="total"><dt>Left over</dt><dd class="n ${b.left < 0 ? "neg" : ""}">${peso(b.left)}</dd></div>
@@ -288,53 +290,124 @@ async function staffView() {
 const ROLES = ["in", "out", "cashier", "misc"];
 
 // ---------- Owner: reports (details for whoever helps her) ----------
-let month = monthOf(bizDay());
-async function reportsView() {
-  const from = `${month}-01`, to = lastDay(month), last = +to.slice(8);
-  const label = new Date(from + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "UTC" }), isNow = month === monthOf(bizDay());
-  $("#main").innerHTML = `<div class="monthnav"><button class="btn ghost" data-m="-1" aria-label="Previous month">‹</button><h2 aria-live="polite">${label}</h2><button class="btn ghost" data-m="1" aria-label="Next month" ${isNow ? "disabled" : ""}>›</button></div><div id="dash"><p class="muted">Loading…</p></div>`;
-  $("#main").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; const [y, m] = month.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + +b.dataset.m, 1)); month = d.toISOString().slice(0, 7); reportsView(); };
-  const d = await api("GET", `report?from=${from}&to=${to}`), sales = d.sales.filter(s => !s.void);
-  const days = Array.from({ length: last }, (_, i) => ({ day: `${month}-${String(i + 1).padStart(2, "0")}`, sales: 0, clients: 0, exp: 0 }));
-  const at = k => days[+k.slice(8) - 1];
-  for (const s of sales) { at(s.day).sales += s.price; at(s.day).clients++; }
-  for (const h of d.history) { at(h.day).sales += +h.sales || 0; at(h.day).clients += +h.clients || 0; } // imported from the old sheet
+// Reports: how the business did over a week, month, year or its whole life, next to the same stretch a year before.
+// Days before the app come from the old Google Sheet (sales and clients only), stored in the "history" collection.
+const START = "2025-01-01"; // history starts here: the first full year in the old sheet with sales, clients and expenses
+const addD = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const yearBack = x => (+x.slice(0, 4) - 1) + x.slice(4).replace("02-29", "02-28");
+const fmt = (x, o) => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { timeZone: "UTC", ...o });
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+let rp = { by: "month", at: bizDay() };
+function span(by, at) {
+  if (by === "week") { const f = addD(at, -((new Date(at + "T12:00:00Z").getUTCDay() + 6) % 7)); return [f, addD(f, 6)]; }
+  if (by === "month") return [at.slice(0, 7) + "-01", lastDay(at.slice(0, 7))];
+  if (by === "year") return [at.slice(0, 4) + "-01-01", at.slice(0, 4) + "-12-31"];
+  return [START, bizDay()];
+}
+function spanLabel(by, [f, t]) {
+  if (by === "week") return `${fmt(f, { month: "short", day: "numeric" })} to ${fmt(t, { month: "short", day: "numeric", year: "numeric" })}`;
+  if (by === "month") return fmt(f, { month: "long", year: "numeric" });
+  return by === "year" ? f.slice(0, 4) : "All time";
+}
+// One row per day: POS sales and sheet history added together. known = the number of clients is on record that day.
+function daysOf(d) {
+  const m = {}, at = k => m[k] ||= { day: k, sales: 0, clients: 0, exp: 0, known: true, hist: false, costs: true };
+  for (const s of d.sales) if (!s.void) { const x = at(s.day); x.sales += s.price; x.clients++; }
+  // Sheet days from 2025 carry "spent": all costs that day, staff pay included. Earlier sheet days have no costs.
+  for (const h of d.history) { const x = at(h.day); x.hist = true; x.sales += +h.sales || 0; if (h.clients == null) x.known = false; else x.clients += +h.clients; if (h.spent == null) x.costs = false; else x.exp += +h.spent; }
   for (const e of d.expenses) at(e.day).exp += +e.amount || 0;
-  const sum = k => days.reduce((a, x) => a + x[k], 0), total = sum("sales"), clients = sum("clients"), exp = sum("exp"), staff = d.pay.reduce((a, p) => a + p.total, 0);
+  return m;
+}
+const add = (v, k) => v.reduce((a, x) => a + x[k], 0);
+function totals(m) {
+  const v = Object.values(m), k = v.filter(x => x.known && x.clients);
+  return { sales: add(v, "sales"), clients: add(v, "clients"), exp: add(v, "exp"), per: k.length ? add(k, "sales") / add(k, "clients") : 0, open: v.filter(x => x.sales).length };
+}
+const change = (now, then, what) => then > 0 ? `<small class="${now >= then ? "up" : "down"}">${now >= then ? "▲" : "▼"} ${Math.abs(Math.round((now / then - 1) * 100))}% vs ${what}</small>` : "";
+async function reportsView() {
+  const [from, to] = span(rp.by, rp.at), now = bizDay(), isNow = to >= now;
+  $("#main").innerHTML = `<div class="seg four" role="group" aria-label="Show">${[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]].map(([k, l]) => `<button type="button" data-by="${k}" aria-pressed="${rp.by === k}">${l}</button>`).join("")}</div>
+    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div id="dash"><p class="muted">Loading…</p></div>`;
+  $("#main").onclick = e => {
+    const by = e.target.closest("[data-by]"), mv = e.target.closest("[data-m]");
+    if (by) { rp = { by: by.dataset.by, at: now }; reportsView(); }
+    if (mv) { const dir = +mv.dataset.m, [y, m] = rp.at.split("-").map(Number);
+      rp.at = rp.by === "week" ? addD(rp.at, 7 * dir) : rp.by === "month" ? new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10) : `${y + dir}-01-01`; reportsView(); }
+  };
+  // Compare with the same days a year before; for a stretch still running, only up to today
+  const end = isNow ? now : to, compare = rp.by !== "all";
+  const [d, b] = await Promise.all([api("GET", `report?from=${from}&to=${to}`), compare ? api("GET", `report?from=${yearBack(from)}&to=${yearBack(end)}`) : null]);
+  const days = daysOf(d), t = totals(days), before = b && totals(daysOf(b)), what = isNow ? "same days last year" : "a year before";
+  const sales = d.sales.filter(s => !s.void), staff = d.pay.reduce((a, p) => a + p.total, 0);
+  const app = sales.length > 0 || d.expenses.length > 0, costed = Object.values(days).filter(x => x.costs), left = add(costed, "sales") - add(costed, "exp") - staff;
+  const costs = app || Object.values(days).some(x => x.hist && x.costs), gaps = Object.values(days).some(x => !x.costs);
+  // Bars: days for a week or month, months for a year or all time
+  let bars;
+  if (rp.by === "week" || rp.by === "month") {
+    const n = rp.by === "week" ? 7 : +to.slice(8);
+    bars = Array.from({ length: n }, (_, i) => { const k = addD(from, i), x = days[k] || { sales: 0, clients: 0 };
+      return { v: x.sales, label: rp.by === "week" ? fmt(k, { weekday: "short" }) : (i % 5 === 0 || i === n - 1 ? String(i + 1) : ""), tip: `${fmt(k, { weekday: "short", month: "short", day: "numeric" })}: ${peso(x.sales)}${x.clients ? `, ${x.clients} clients` : ""}` }; });
+  } else {
+    const months = {}; for (const x of Object.values(days)) months[x.day.slice(0, 7)] = (months[x.day.slice(0, 7)] || 0) + x.sales;
+    const list = []; for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 1)).toISOString().slice(0, 7)) list.push(m);
+    bars = list.map(m => ({ v: months[m] || 0, label: rp.by === "year" ? MONTHS[+m.slice(5) - 1][0] : (m.endsWith("-01") ? m.slice(0, 4) : ""), tip: `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}: ${peso(months[m] || 0)}` }));
+  }
+  // Average sales on each day of the week (open days only)
+  const wk = WEEKDAYS.map(() => [0, 0]);
+  for (const x of Object.values(days)) if (x.sales) { const w = (new Date(x.day + "T12:00:00Z").getUTCDay() + 6) % 7; wk[w][0] += x.sales; wk[w][1]++; }
+  const wkAvg = wk.map(([v, n]) => n ? v / n : 0), wkMax = Math.max(...wkAvg);
+  // Busiest hours, from the POS (the old sheet has no times)
+  const hrs = {}; for (const s of sales) if (s.at) { const h = (new Date(s.at).getUTCHours() + 8) % 24; hrs[h] = (hrs[h] || 0) + 1; }
+  const hrMax = Math.max(0, ...Object.values(hrs)), hour = h => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+  const meter = (label, v, max, text, best) => `<li class="meter${best ? " best" : ""}"><span>${label}</span><i style="--w:${max ? v / max * 100 : 0}%"></i><b class="n">${text}</b></li>`;
   const group = key => Object.entries(sales.reduce((o, s) => { const r = o[s[key] || "shop"] ||= { n: 0, v: 0 }; r.n++; r.v += s.price; return o; }, {})).sort((a, b) => b[1].v - a[1].v);
   const cats = Object.entries(d.expenses.reduce((o, e) => (o[e.cat] = (o[e.cat] || 0) + (+e.amount || 0), o), {})).sort((a, b) => b[1] - a[1]);
+  let years = "";
+  if (rp.by === "all") {
+    const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false, exp: 0, cs: 0, nocost: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; if (x.costs) { r.exp += x.exp; r.cs += x.sales; } else r.nocost = true; }
+    for (const s of sales) if (y[s.day.slice(0, 4)]) y[s.day.slice(0, 4)].exp += s.commission || 0; // ponytail: commission only, the stay-out allowance is left out of the yearly table
+    const ks = Object.keys(y).sort();
+    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
+  }
   $("#dash").innerHTML = `
     <div class="kpis">
-      <div class="kpi"><span>Sales</span><b class="n">${peso(total)}</b></div>
-      <div class="kpi"><span>Clients</span><b class="n">${clients}</b></div>
-      <div class="kpi"><span>Per client</span><b class="n">${clients ? peso(total / clients) : "–"}</b></div>
-      <div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>
-      <div class="kpi"><span>Expenses</span><b class="n">${peso(exp)}</b></div>
-      <div class="kpi"><span>Left over</span><b class="n ${total - exp - staff < 0 ? "neg" : ""}">${peso(total - exp - staff)}</b></div>
+      <div class="kpi"><span>Sales</span><b class="n">${peso(t.sales)}</b>${compare ? change(t.sales, before.sales, what) : ""}</div>
+      <div class="kpi"><span>Clients</span><b class="n">${t.clients.toLocaleString("en-PH")}</b>${compare ? change(t.clients, before.clients, what) : ""}</div>
+      <div class="kpi"><span>Per client</span><b class="n">${t.per ? peso(t.per) : "–"}</b>${compare ? change(t.per, before.per, what) : ""}</div>
+      <div class="kpi"><span>Per open day</span><b class="n">${t.open ? peso(t.sales / t.open) : "–"}</b></div>
+      ${costs ? `<div class="kpi"><span>Expenses</span><b class="n">${peso(t.exp)}</b>${compare && before.exp ? change(t.exp, before.exp, what) : ""}</div>
+      ${app ? `<div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>` : ""}
+      <div class="kpi"><span>Left over${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
     </div>
-    <div class="card"><h2>Sales by day</h2>${chart(days)}</div>
-    <div class="card scroll"><h2>Therapists' pay</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
+    <div class="card"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
+    ${years}
+    <div class="split">
+      ${rp.by === "week" ? "" : `<div class="card"><h2>Best days of the week</h2><p class="muted">Average sales on an open day</p><ul class="meters">${WEEKDAYS.map((n, i) => meter(n, wkAvg[i], wkMax, wkAvg[i] ? peso(wkAvg[i]) : "–", wkAvg[i] === wkMax && wkMax > 0)).join("")}</ul></div>`}
+      ${hrMax ? `<div class="card"><h2>Busiest hours</h2><p class="muted">Customers by the hour they paid</p><ul class="meters">${Object.keys(hrs).map(Number).sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)).map(h => meter(hour(h), hrs[h], hrMax, hrs[h], hrs[h] === hrMax)).join("")}</ul></div>` : ""}
+    </div>
+    ${app ? `<div class="card scroll"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
     <div class="split">
       <div class="card scroll"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
       <div class="card scroll"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
       <div class="card scroll"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
       <div class="card scroll"><h2>Senior and PWD discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
       <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
-    </div>
-    <div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], days.filter(x => x.sales || x.exp).map(x => [x.day.slice(5), x.clients, peso(x.sales), peso(x.exp)]))}</div>
-    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay (commission + allowance − penalties). Voided sales are left out.</p>`;
+    </div>` : `<p class="muted">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
+    ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
+    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Left over." : ""} Voided sales are left out.</p>`;
+}
+function chart(items) {
+  const W = 620, H = 200, pad = 28, max = Math.max(...items.map(d => d.v), 1), bw = (W - pad) / items.length;
+  const bars = items.map((d, i) => { const h = d.v / max * (H - 46); return d.v ? `<rect class="b" x="${pad + i * bw + 1}" y="${H - 20 - h}" width="${Math.max(bw - 2, 2)}" height="${h}" rx="3"><title>${esc(d.tip)}</title></rect>` : ""; }).join("");
+  const ticks = items.map((d, i) => d.label ? `<text x="${pad + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${d.label}</text>` : "").join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="16">${peso(max)}</text>${bars}${ticks}</svg>`;
 }
 function table(head, rows) {
-  if (!rows.length) return `<p class="muted">Nothing this month.</p>`;
+  if (!rows.length) return `<p class="muted">Nothing yet for this period.</p>`;
   return `<table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 // One series, so one hue and no legend. Each bar has a hover/long-press title; the Day by day table is the text view.
-function chart(days) {
-  const W = 620, H = 200, pad = 28, max = Math.max(...days.map(d => d.sales), 1), bw = (W - pad) / days.length;
-  const bars = days.map((d, i) => { const h = d.sales / max * (H - 30); return d.sales ? `<rect class="b" x="${pad + i * bw + 1}" y="${H - 20 - h}" width="${Math.max(bw - 2, 2)}" height="${h}" rx="3"><title>${d.day}: ${peso(d.sales)}, ${d.clients} clients</title></rect>` : ""; }).join("");
-  const ticks = days.map((d, i) => (i % 5 === 0 || i === days.length - 1) ? `<text x="${pad + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${i + 1}</text>` : "").join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="16">${peso(max)}</text>${bars}${ticks}</svg>`;
-}
 
 // ---------- Owner: settings ----------
 async function settingsView() {
