@@ -7,12 +7,34 @@ const PAY = { cash: "Cash", gcash: "GCash", card: "Card", gift: "Gift certificat
 const DISC = { "": "None", senior: "Senior citizen −20%", pwd: "PWD −20%" };
 const WHERE = { shop: "In the shop", outbound: "Outbound service" }; // outbound = home or hotel
 const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out therapist", "30% of each service + ₱150 a day"], cashier: ["Cashier", "₱700 a day"], misc: ["Miscellaneous", "₱2,000 a month"] };
+// Line icons (24px grid, drawn in the text colour) instead of emoji, so they match the brand
+const ICONS = {
+  today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  expense: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3"/>',
+  staff: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/>',
+  reports: '<path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  shirt: '<path d="M8 3 3 6l2 4 3-1v12h8V9l3 1 2-4-5-3a4 4 0 0 1-8 0z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  broom: '<path d="m15 2-4 9M6 11h9l2 10H4zM8 15v6M12 15v6"/>',
+  bottle: '<path d="M10 2h4v4l2 3v12H8V9l2-3zM8 13h8"/>',
+  house: '<path d="m3 11 9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
+  wrench: '<path d="M14.5 3.5a5 5 0 0 0-4 7L3 18l3 3 7.5-7.5a5 5 0 0 0 7-4l-3 2-3-3 2-3z"/>',
+  bed: '<path d="M3 5v15M3 13h18v7M21 13a4 4 0 0 0-4-4h-7v4"/><circle cx="6.5" cy="10.5" r="1.5"/>',
+  car: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2M3 12h18M9.5 17h5"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  mega: '<path d="M3 10v4h3l8 5V5l-8 5zM18 9a4 4 0 0 1 0 6M7 14l1 6h3l-1-5"/>',
+  pencil: '<path d="m4 20 1-5L16 4l4 4L9 19zM14 6l4 4"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+};
+const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 // Expense buttons for the owner. cat is what the reports show; amount pre-fills the usual figure.
 const EXP = [
-  { cat: "Laundry", icon: "🧺" }, { cat: "Electricity", icon: "💡", note: "VECO" }, { cat: "Water", icon: "🚰", note: "MCWD" },
-  { cat: "Receptionist", icon: "🙋‍♀️", amount: 700, note: "Daily pay" }, { cat: "Cleaner", icon: "🧹", amount: 2000, note: "Monthly pay" },
-  { cat: "Supplies", icon: "🧴", note: "Oil, detergent" }, { cat: "Rent", icon: "🏠" }, { cat: "Repairs", icon: "🔧" },
-  { cat: "Equipment", icon: "🛏️" }, { cat: "Transport", icon: "🛺" }, { cat: "Marketing", icon: "📣" }, { cat: "Other", icon: "✏️" },
+  { cat: "Laundry", icon: "shirt" }, { cat: "Electricity", icon: "bolt", note: "VECO" }, { cat: "Water", icon: "drop", note: "MCWD" },
+  { cat: "Receptionist", icon: "user", amount: 700, note: "Daily pay" }, { cat: "Cleaner", icon: "broom", amount: 2000, note: "Monthly pay" },
+  { cat: "Supplies", icon: "bottle", note: "Oil, detergent" }, { cat: "Rent", icon: "house" }, { cat: "Repairs", icon: "wrench" },
+  { cat: "Equipment", icon: "bed" }, { cat: "Transport", icon: "car" }, { cat: "Marketing", icon: "mega" }, { cat: "Other", icon: "pencil" },
 ];
 // The menu on bodyworkscebu.com, loaded once from Settings
 const MENU = [["Swedish massage", 500, "One hour"], ["Dry body massage", 550, "One hour"], ["Aromatherapy massage", 550, "One hour"], ["Foot massage", 500, "One hour"], ["Foot scrub", 550, "One hour"],
@@ -36,9 +58,9 @@ async function start() {
   $("#who").innerHTML = `${me.role === "cashier" ? `<span class="role">Cashier</span>` : ""}<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today", "🏠"], ["expense", "Expenses", "🧾"], ["staff", "Employees", "👥"], ["reports", "Reports", "📊"], ["settings", "Settings", "⚙️"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
     $("#tabs").hidden = false;
-    $("#tabs").innerHTML = tabs.map(([k, l, i]) => `<button data-tab="${k}"><span class="ti" aria-hidden="true">${i}</span>${l}</button>`).join("");
+    $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
     show(location.hash.slice(1) || "today");
   } else show("pos");
@@ -71,7 +93,7 @@ function confirmTap(b, text) {
 function login() {
   $("#tabs").hidden = true; $("#bar").hidden = true; $("#who").textContent = "";
   document.body.classList.add("big");
-  $("#main").innerHTML = `<form class="center card" id="lf"><h2>Welcome</h2><label for="pw">Password</label>
+  $("#main").innerHTML = `<form class="center card" id="lf"><img class="mark" src="/img/logo.png" alt="BodyWorks Massage" width="260" height="86"><h2>Welcome</h2><label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required autofocus>
     <label class="check"><input type="checkbox" id="showpw"> Show password</label>
     <p class="msg err" id="lerr" role="alert"></p><button class="btn wide">Sign in</button></form>`;
@@ -96,8 +118,8 @@ async function todayView(quiet) {
   $("#main").innerHTML = `
     <p class="hello">${longDate(d)}<small class="muted">Updated ${new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}</small></p>
     <div class="big-cards">
-      <div class="big-card in"><span>Money in today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
-      <div class="big-card out"><span>Spent today</span><b class="n">${peso(a.spent)}</b></div>
+      <div class="big-card in"><span>Money in</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
+      <div class="big-card out"><span>Spent</span><b class="n">${peso(a.spent)}</b></div>
     </div>
     <button class="btn huge" id="addexp">＋ Add an expense</button>
     <section class="card"><h2>Pay the therapists today</h2>
@@ -118,7 +140,7 @@ async function expenseView(step = 1, pick = {}) {
   if (step === 1) {
     const today = (await api("GET", "expenses")).filter(e => e.day >= bizDay(1)).sort((a, b) => a.day < b.day ? 1 : -1);
     $("#main").innerHTML = `<h2 class="ask">What did you pay for?</h2>
-      <div class="tiles">${EXP.map((x, i) => `<button class="tile" data-i="${i}"><span class="ic" aria-hidden="true">${x.icon}</span><b>${x.cat}</b>${x.note ? `<small>${x.note}</small>` : ""}</button>`).join("")}</div>
+      <div class="tiles">${EXP.map((x, i) => `<button class="tile" data-i="${i}">${ic(x.icon)}<b>${x.cat}</b>${x.note ? `<small>${x.note}</small>` : ""}</button>`).join("")}</div>
       <section class="card"><h2>Expenses today and yesterday</h2>${today.length ? `<ul class="list">${today.map(e => `<li><div class="grow"><b>${esc(e.cat)}</b><br><span class="muted">${e.day === bizDay() ? "Today" : "Yesterday"}${e.note ? " · " + esc(e.note) : ""}</span></div><b class="n">${peso(e.amount)}</b><button class="btn danger small" data-del="${e.id}">Remove</button></li>`).join("")}</ul>` : `<p class="muted">Nothing yet.</p>`}</section>`;
     $("#main").onclick = async e => {
       const t = e.target.closest(".tile"); if (t) return expenseView(2, { ...EXP[t.dataset.i], day: bizDay() });
@@ -129,7 +151,7 @@ async function expenseView(step = 1, pick = {}) {
   $("#main").onclick = null;
   if (step === 2) {
     $("#main").innerHTML = `<button class="btn ghost" id="back">‹ Back</button>
-      <h2 class="ask"><span aria-hidden="true">${pick.icon}</span> ${pick.cat}</h2>
+      <h2 class="ask">${ic(pick.icon)} ${pick.cat}</h2>
       <form id="ef"><label for="amt" class="ask-sub">How much?</label>
         <div class="money"><span aria-hidden="true">₱</span><input id="amt" type="number" inputmode="decimal" min="1" step="0.01" required value="${pick.amount || ""}" autofocus></div>
         ${pick.cat === "Other" ? `<label for="note" class="ask-sub">What was it for?</label><input id="note" required maxlength="100">` : ""}
@@ -149,7 +171,7 @@ async function expenseView(step = 1, pick = {}) {
     };
     return;
   }
-  $("#main").innerHTML = `<div class="done" role="status"><span class="tick" aria-hidden="true">✓</span><h2>Saved</h2><p>${pick.cat} · <b class="n">${peso(pick.amount)}</b><br>${pick.day === bizDay() ? "Today" : "Yesterday"}</p>
+  $("#main").innerHTML = `<div class="done" role="status"><span class="tick">${ic("check")}</span><h2>Saved</h2><p>${pick.cat} · <b class="n">${peso(pick.amount)}</b><br>${pick.day === bizDay() ? "Today" : "Yesterday"}</p>
     <button class="btn huge" id="again">Add another expense</button><button class="btn ghost wide" id="home">Back to today</button></div>`;
   $("#again").onclick = () => expenseView(); $("#home").onclick = () => show("today");
 }
@@ -219,7 +241,7 @@ async function sell() {
   try {
     await api("POST", "sales", { items: list, where: pick.where, pay: pick.pay, gift: $("#gift").value });
     msg.textContent = ""; await posView(); scrollTo({ top: 0, behavior: "smooth" });
-    toast(`✓ Saved · ${peso(total)}`);
+    toast(`Saved · ${peso(total)}`);
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; paint(); }
 }
 function today() {
