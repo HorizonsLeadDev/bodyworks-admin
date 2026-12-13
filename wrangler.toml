@@ -9,7 +9,7 @@ assets = { directory = "./public", binding = "ASSETS", run_worker_first = ["/api
 [[d1_databases]]
 binding = "DB"
 database_name = "bodyworks-admin"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "94f0bce8-b9d6-43b3-85a0-149c5aa668de"
 
 # The owner's password is a secret, never in this file: Workers > bodyworks-admin > Settings > Variables and Secrets >
 # add a Secret named OWNER_PASSWORD. The cashier password is set by the owner in the app (Settings).
