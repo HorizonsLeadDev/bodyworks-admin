@@ -123,3 +123,5 @@ assert.equal(await st("GET", "me", boss2), 401);
 env.OWNER_PASSWORD = "changed-pass";
 assert.equal(await st("GET", "me", boss), 401);
 console.log("all ok");
+// A missing secret says so instead of "wrong password"
+{ const r = await worker.fetch(new Request("http://x/api/login", { method: "POST", body: JSON.stringify({ password: "x" }), headers: { "content-type": "application/json" } }), { DB }); if (r.status !== 503) throw new Error("missing secret should be 503, got " + r.status); console.log("missing secret ok"); }
