@@ -307,7 +307,7 @@ function chart(days) {
   const W = 620, H = 200, pad = 28, max = Math.max(...days.map(d => d.sales), 1), bw = (W - pad) / days.length;
   const bars = days.map((d, i) => { const h = d.sales / max * (H - 30); return d.sales ? `<rect class="b" x="${pad + i * bw + 1}" y="${H - 20 - h}" width="${Math.max(bw - 2, 2)}" height="${h}" rx="3"><title>${d.day}: ${peso(d.sales)}, ${d.clients} clients</title></rect>` : ""; }).join("");
   const ticks = days.map((d, i) => (i % 5 === 0 || i === days.length - 1) ? `<text x="${pad + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${i + 1}</text>` : "").join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="12">${peso(max)}</text>${bars}${ticks}</svg>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="16">${peso(max)}</text>${bars}${ticks}</svg>`;
 }
 
 // ---------- Owner: settings ----------
