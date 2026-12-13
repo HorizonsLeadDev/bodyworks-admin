@@ -1,0 +1,2 @@
+Poppins (Indian Type Foundry), Open Sans (Steve Matteson / Google) and Allura (TypeSETit) are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
+Files downloaded from Google Fonts (latin and latin-ext subsets).

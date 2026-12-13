@@ -1,0 +1,19 @@
+name = "bodyworks-admin"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "admin.bodyworkscebu.com", custom_domain = true }]
+# Static files from public/ are served directly; only /api/* runs the worker (which checks the Access login itself)
+assets = { directory = "./public", binding = "ASSETS", run_worker_first = ["/api/*"] }
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bodyworks-admin"
+database_id = "REPLACE_WITH_D1_ID"
+
+[vars]
+ACCESS_TEAM = "REPLACE_WITH_ACCESS_TEAM"
+ACCESS_AUD = "REPLACE_WITH_ACCESS_AUD"
+
+# PR branches build a Preview, which needs this block. A preview has no Access login, so its /api calls get 401.
+[previews]
