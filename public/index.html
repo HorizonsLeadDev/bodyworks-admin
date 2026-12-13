@@ -85,7 +85,7 @@ svg.chart line{stroke:var(--line)}
 body.big{font-size:20px}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:62px}
-body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px 4px}
+body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
 body.big nav.tabs button{font-size:clamp(.8rem,3.6vw,1rem);min-height:52px;padding:8px 2px}
 body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
