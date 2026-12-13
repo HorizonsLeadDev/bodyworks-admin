@@ -77,7 +77,13 @@ td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 .row>.btn{flex:0 0 auto}
 svg.chart{width:100%;height:auto;display:block}
 svg.chart .b{fill:var(--teal)}
-svg.chart .b:hover{fill:var(--ink)}
+svg.chart .hit{fill:transparent;cursor:pointer}
+svg.chart g.on .b{fill:var(--ink)}
+.chartbox{position:relative}
+.chartbox .tip{position:absolute;top:0;z-index:3;min-width:190px;background:var(--ink);color:#fff;border-radius:8px;padding:10px 12px;font-size:.9rem;box-shadow:0 8px 24px rgba(48,62,97,.25);pointer-events:none}
+.chartbox .tip b{display:block;font:500 .95rem Poppins,sans-serif;margin-bottom:4px}
+.chartbox .tip div{display:flex;justify-content:space-between;gap:14px}
+.chartbox .tip div span:first-child{opacity:.8}
 svg.chart text{font:17px "Open Sans",sans-serif;fill:var(--muted)}
 svg.chart line{stroke:var(--line)}
 .split{display:grid;gap:14px}

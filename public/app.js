@@ -344,14 +344,19 @@ async function reportsView() {
   const costs = app || Object.values(days).some(x => x.hist && x.costs), gaps = Object.values(days).some(x => !x.costs);
   // Bars: days for a week or month, months for a year or all time
   let bars;
+  // Each bar carries its details for the hover/tap box: sales, clients, per client, expenses, left over
+  const info = (title, x) => ({ title, rows: [["Sales", peso(x.sales)], ["Clients", x.known === false || x.unknown ? "–" : x.clients], ["Per client", x.clients && !x.unknown && x.known !== false ? peso(x.sales / x.clients) : "–"],
+    ...(x.exp ? [["Expenses", peso(x.exp)], ["Left over", peso(x.sales - x.exp)]] : [])] });
   if (rp.by === "week" || rp.by === "month") {
     const n = rp.by === "week" ? 7 : +to.slice(8);
-    bars = Array.from({ length: n }, (_, i) => { const k = addD(from, i), x = days[k] || { sales: 0, clients: 0 };
-      return { v: x.sales, label: rp.by === "week" ? fmt(k, { weekday: "short" }) : (i % 5 === 0 || i === n - 1 ? String(i + 1) : ""), tip: `${fmt(k, { weekday: "short", month: "short", day: "numeric" })}: ${peso(x.sales)}${x.clients ? `, ${x.clients} clients` : ""}` }; });
+    bars = Array.from({ length: n }, (_, i) => { const k = addD(from, i), x = days[k] || { sales: 0, clients: 0, exp: 0 };
+      return { v: x.sales, label: rp.by === "week" ? fmt(k, { weekday: "short" }) : (i % 5 === 0 || i === n - 1 ? String(i + 1) : ""), ...info(fmt(k, { weekday: "long", month: "long", day: "numeric", year: "numeric" }), x) }; });
   } else {
-    const months = {}; for (const x of Object.values(days)) months[x.day.slice(0, 7)] = (months[x.day.slice(0, 7)] || 0) + x.sales;
+    const months = {}; for (const x of Object.values(days)) { const r = months[x.day.slice(0, 7)] ||= { sales: 0, clients: 0, exp: 0, unknown: false, open: 0 }; r.sales += x.sales; r.clients += x.clients; r.exp += x.costs ? x.exp : 0; if (!x.known) r.unknown = true; if (x.sales) r.open++; }
     const list = []; for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 1)).toISOString().slice(0, 7)) list.push(m);
-    bars = list.map(m => ({ v: months[m] || 0, label: rp.by === "year" ? MONTHS[+m.slice(5) - 1][0] : (m.endsWith("-01") ? m.slice(0, 4) : ""), tip: `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}: ${peso(months[m] || 0)}` }));
+    bars = list.map(m => { const x = months[m] || { sales: 0, clients: 0, exp: 0, open: 0 }, b = info(fmt(m + "-01", { month: "long", year: "numeric" }), x);
+      if (x.open) b.rows.splice(1, 0, ["Per open day", peso(x.sales / x.open)]);
+      return { v: x.sales, label: rp.by === "year" ? MONTHS[+m.slice(5) - 1][0] : (m.endsWith("-01") ? m.slice(0, 4) : ""), ...b }; });
   }
   // Average sales on each day of the week (open days only)
   const wk = WEEKDAYS.map(() => [0, 0]);
@@ -397,12 +402,28 @@ async function reportsView() {
     ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
     <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Left over." : ""} Voided sales are left out.</p>`;
 }
+// Bar chart. Hover (or tap on a phone) shows that bar's details in a box; each bar's hit area is its full column.
 function chart(items) {
   const W = 620, H = 200, pad = 28, max = Math.max(...items.map(d => d.v), 1), bw = (W - pad) / items.length;
-  const bars = items.map((d, i) => { const h = d.v / max * (H - 46); return d.v ? `<rect class="b" x="${pad + i * bw + 1}" y="${H - 20 - h}" width="${Math.max(bw - 2, 2)}" height="${h}" rx="3"><title>${esc(d.tip)}</title></rect>` : ""; }).join("");
+  const bars = items.map((d, i) => { const h = d.v / max * (H - 46);
+    return `<g data-i="${i}"><rect class="hit" x="${pad + i * bw}" y="0" width="${bw}" height="${H - 20}"/>${d.v ? `<rect class="b" x="${pad + i * bw + 1}" y="${H - 20 - h}" width="${Math.max(bw - 2, 2)}" height="${h}" rx="3"/>` : ""}</g>`; }).join("");
   const ticks = items.map((d, i) => d.label ? `<text x="${pad + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${d.label}</text>` : "").join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="16">${peso(max)}</text>${bars}${ticks}</svg>`;
+  chart.items = items;
+  return `<div class="chartbox"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sales, highest ${peso(max)}"><line x1="${pad}" x2="${W}" y1="${H - 20}" y2="${H - 20}"/><text x="0" y="16">${peso(max)}</text>${bars}${ticks}</svg><div class="tip" hidden></div></div>`;
 }
+function chartTip(e) {
+  const box = e.target.closest?.(".chartbox"), g = e.target.closest?.("g[data-i]");
+  document.querySelectorAll(".chartbox g.on").forEach(x => x !== g && x.classList.remove("on"));
+  if (!box) return document.querySelectorAll(".chartbox .tip").forEach(t => t.hidden = true);
+  const tip = box.querySelector(".tip");
+  if (!g) { tip.hidden = true; return; }
+  const d = chart.items[+g.dataset.i]; g.classList.add("on");
+  tip.innerHTML = `<b>${esc(d.title)}</b>${d.rows.map(([k, v]) => `<div><span>${k}</span><span class="n">${v}</span></div>`).join("")}`;
+  tip.hidden = false;
+  const r = g.getBoundingClientRect(), br = box.getBoundingClientRect(), x = r.left - br.left + r.width / 2;
+  tip.style.left = Math.min(Math.max(x - tip.offsetWidth / 2, 0), br.width - tip.offsetWidth) + "px";
+}
+addEventListener("pointermove", chartTip); addEventListener("click", chartTip);
 function table(head, rows) {
   if (!rows.length) return `<p class="muted">Nothing yet for this period.</p>`;
   return `<table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
