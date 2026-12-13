@@ -5,7 +5,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const peso = n => "₱" + Math.round(n).toLocaleString("en-PH");
 const PAY = { cash: "Cash", gcash: "GCash", card: "Card", gift: "Gift certificate" };
 const DISC = { "": "None", senior: "Senior citizen −20%", pwd: "PWD −20%" };
-const WHERE = { shop: "In the shop", outbound: "Outbound service" }; // outbound = home or hotel
+const WHERE = { shop: "At BodyWorks", outbound: "Outbound service" }; // outbound = home or hotel
 const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out therapist", "30% of each service + ₱150 a day"], cashier: ["Cashier", "₱700 a day"], misc: ["Miscellaneous", "₱2,000 a month"] };
 // Line icons (24px grid, drawn in the text colour) instead of emoji, so they match the brand
 const ICONS = {
@@ -109,7 +109,11 @@ function login() {
 async function todayView(quiet) {
   const d = bizDay(), m = monthOf(d);
   if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
-  const [t, mo] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${m}-01&to=${lastDay(m)}`)]);
+  // Everyone is paid on Sunday for the week Monday to Sunday
+  const addDays = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const mon = addDays(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addDays(mon, 6), payday = d === sun;
+  const short = x => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+  const [t, mo, wk] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${m}-01&to=${lastDay(m)}`), api("GET", `report?from=${mon}&to=${sun}`)]);
   const sum = r => { const live = r.sales.filter(s => !s.void), hist = r.history;
     const sales = live.reduce((a, s) => a + s.price, 0) + hist.reduce((a, h) => a + (+h.sales || 0), 0), people = live.length + hist.reduce((a, h) => a + (+h.clients || 0), 0);
     const spent = r.expenses.reduce((a, e) => a + (+e.amount || 0), 0), staff = r.pay.reduce((a, p) => a + p.total, 0);
@@ -122,8 +126,8 @@ async function todayView(quiet) {
       <div class="big-card out"><span>Spent</span><b class="n">${peso(a.spent)}</b></div>
     </div>
     <button class="btn huge" id="addexp">＋ Add an expense</button>
-    <section class="card"><h2>Pay the therapists today</h2>
-      ${t.pay.length ? `<ul class="list">${t.pay.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${p.clients} ${p.clients === 1 ? "customer" : "customers"}${p.allowance ? ` · includes ${peso(p.allowance)} allowance` : ""}${p.penalties ? ` · minus ${peso(p.penalties)} penalty` : ""}</span></div><b class="n">${peso(p.total)}</b></li>`).join("")}</ul>` : `<p class="muted">No customers yet today.</p>`}
+    <section class="card"><h2>${payday ? "Pay day today" : "Therapists' pay this week"}</h2><p class="muted">${short(mon)} to ${short(sun)}${payday ? "" : " · paid on Sunday"}</p>
+      ${wk.pay.length ? `<ul class="list">${wk.pay.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${p.clients} ${p.clients === 1 ? "customer" : "customers"}${p.allowance ? ` · includes ${peso(p.allowance)} allowance` : ""}${p.penalties ? ` · minus ${peso(p.penalties)} penalty` : ""}</span></div><b class="n">${peso(p.total)}</b></li>`).join("")}</ul>` : `<p class="muted">No customers yet this week.</p>`}${wk.pay.length > 1 ? `<dl class="sums"><div class="total"><dt>Total</dt><dd class="n">${peso(wk.pay.reduce((a, p) => a + p.total, 0))}</dd></div></dl>` : ""}
     </section>
     <section class="card"><h2>${new Date(d + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" })} so far</h2>
       <dl class="sums">
@@ -315,7 +319,7 @@ async function reportsView() {
       <div class="card scroll"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
       <div class="card scroll"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
       <div class="card scroll"><h2>Senior and PWD discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
-      <div class="card scroll"><h2>In the shop or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
     </div>
     <div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], days.filter(x => x.sales || x.exp).map(x => [x.day.slice(5), x.clients, peso(x.sales), peso(x.exp)]))}</div>
     <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay (commission + allowance − penalties). Voided sales are left out.</p>`;

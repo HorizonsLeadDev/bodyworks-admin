@@ -2,9 +2,9 @@
 
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
-- **POS** for the cashier, phone-first: pick service and therapist (tap "+ Add another person" for a couple booking, one order with several services), then where (in the shop or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
+- **POS** for the cashier, phone-first: pick service and therapist (tap "+ Add another person" for a couple booking, one order with several services), then where (At BodyWorks or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
-  - Today: money in, spent, what to pay each therapist today, and the month so far.
+  - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
   - Reports: the detail by month for whoever helps her (therapists' pay, services, expenses, payments, day by day).
   - Employees: add, remove and set roles (stay-in, stay-out, cashier, miscellaneous). Only therapists show in the POS.
@@ -12,6 +12,7 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
 
 ## Pay rules (in worker.js, `RATE` and `ALLOWANCE`)
 - Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer.
+- Everyone is paid on Sunday for the week Monday to Sunday.
 - Outbound service (home or hotel): 50% for either.
 - Senior citizen / PWD: 20% off the service price for that person, ID number required and kept on the sale. Commission is on the discounted price.
 - Penalties (₱150 for an absence or violation) are entered in Settings and taken off that therapist's pay.
