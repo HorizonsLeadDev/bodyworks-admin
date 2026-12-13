@@ -68,6 +68,8 @@ async function login(req, env) {
   const t = await get(env, "throttle", tid) || { fails: 0, since: 0 };
   if (t.fails >= MAX_FAILS && Date.now() - t.since < LOCK_MIN * 60e3) return fail(`Too many wrong passwords. Try again in ${LOCK_MIN} minutes.`, 429);
   let pw; try { pw = str(JSON.parse(await req.text()).password, 200); } catch { return fail("Bad document", 400); }
+  // Says so plainly when the secret is missing, instead of a confusing "wrong password"
+  if (!env.OWNER_PASSWORD) return fail("The owner password is not set up in Cloudflare yet (OWNER_PASSWORD secret).", 503);
   let role = null, gen = 0;
   if (env.OWNER_PASSWORD && pw && same(await sha(pw), await sha(env.OWNER_PASSWORD))) { role = "owner"; gen = (await sha("gen:" + env.OWNER_PASSWORD)).slice(0, 12); }
   else { const c = await get(env, "settings", "cashier"); if (c?.hash && pw && same(await pbkdf2(pw, c.salt), c.hash)) { role = "cashier"; gen = c.gen || 0; } }
