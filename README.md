@@ -2,24 +2,37 @@
 
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
-- **POS** for the cashier, phone-first: pick service, therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
-- **Owner dashboard**: sales, clients, commissions, expenses and profit by month, by day, by therapist, by service and by payment. Expenses entry. Setup for services (price and commission), therapists, gift certificate codes and cashiers. Backup download.
+- **POS** for the cashier, phone-first: pick service, where (shop or home/hotel), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
+- **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
+  - Today: money in, spent, what to pay each therapist today, and the month so far.
+  - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
+  - Reports: the detail by month for whoever helps her (therapists' pay, services, expenses, payments, day by day).
+  - Settings: cashier password, therapists (stay-in or stay-out), penalties, prices, gift certificate codes, backup.
+
+## Pay rules (in worker.js, `RATE` and `ALLOWANCE`)
+- Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer.
+- Home or hotel service: 50% for either.
+- Penalties (₱150 for an absence or violation) are entered in Settings and taken off that therapist's pay.
+- Commission is worked out on the server when the sale is recorded, so changing a rule only affects new sales.
+- Receptionist (₱700 a day) and cleaner (₱2,000 a month) are entered as expenses; their buttons pre-fill those amounts.
 
 `public/` is the page (`index.html` + `app.js`, no build). `worker.js` is the JSON API on D1 (table `docs`, see schema.sql), modelled on horizons-dashboard.
 
 ## Who sees what
-Cloudflare Access (One-time PIN) proves the email; the `users` collection decides the role, and worker.js enforces it.
-- The first person to sign in becomes the **owner**.
-- Anyone else gets a request form; the owner approves them as **cashier** under Setup.
-- A cashier only gets the POS: services and prices (no commissions), active therapists, and today's sales. Every dashboard endpoint answers 403 to a cashier.
+Sign-in is a password, no email (the cashier has none). worker.js checks it and enforces the role.
+- **Owner**: the `OWNER_PASSWORD` secret in Cloudflare. Changing the secret signs out every owner device.
+- **Cashier**: a shared password the owner sets in Settings (stored as a PBKDF2 hash). Changing it signs out every cashier phone.
+- A sign-in lasts 60 days (HttpOnly cookie), so the shop phone and the owner's device stay signed in.
+- 8 wrong passwords from one address lock that address for 15 minutes.
+- A cashier only gets the POS: services and prices, active therapists, and today's sales (no commissions). Every owner endpoint answers 403 to a cashier.
 - The business day runs 6 AM to 6 AM Manila time, so sales after midnight count for the night they belong to.
 - Price and commission are copied from the menu at the moment of sale; the phone can't change them. Sales are voided, never deleted.
 
 ## Set up (once)
 1. Cloudflare → D1 → create database `bodyworks-admin`, run `schema.sql` in its console, put its id in wrangler.toml.
-2. Zero Trust → Access → Applications → Self-hosted, domain `admin.bodyworkscebu.com`, login One-time PIN, policy Include: the owner's email. Put the team name and the app's Audience (AUD) tag in wrangler.toml.
-3. Workers → Create → Import this repo (Workers Builds). Pushing to `main` deploys.
-4. Open admin.bodyworkscebu.com and sign in as the owner first. Then set the Access policy to "Everyone" (or add the cashiers' emails) so cashiers can request access.
+2. Workers → Create → Import this repo (Workers Builds). Pushing to `main` deploys.
+3. Workers → bodyworks-admin → Settings → Variables and Secrets → add a **Secret** `OWNER_PASSWORD` (a long one; write it down for the owner).
+4. Open admin.bodyworkscebu.com on the owner's device, sign in, then Settings → set the cashier password.
 
 ## Test
     node --no-warnings worker.test.mjs   # Node 22+, uses node:sqlite as a stand-in for D1
