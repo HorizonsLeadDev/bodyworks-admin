@@ -326,4 +326,8 @@ async function settingsView() {
     settingsView(); };
 }
 
+// The owner's Today screen refreshes itself every minute and when she comes back to the app, so new sales show without reloading
+setInterval(() => tab === "today" && !document.hidden && todayView(), 60e3);
+document.addEventListener("visibilitychange", () => tab === "today" && !document.hidden && todayView());
+
 start();
