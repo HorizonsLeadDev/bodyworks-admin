@@ -312,9 +312,10 @@ function spanLabel(by, [f, t]) {
 }
 // One row per day: POS sales and sheet history added together. known = the number of clients is on record that day.
 function daysOf(d) {
-  const m = {}, at = k => m[k] ||= { day: k, sales: 0, clients: 0, exp: 0, known: true, hist: false };
+  const m = {}, at = k => m[k] ||= { day: k, sales: 0, clients: 0, exp: 0, known: true, hist: false, costs: true };
   for (const s of d.sales) if (!s.void) { const x = at(s.day); x.sales += s.price; x.clients++; }
-  for (const h of d.history) { const x = at(h.day); x.hist = true; x.sales += +h.sales || 0; if (h.clients == null) x.known = false; else x.clients += +h.clients; }
+  // Sheet days from 2025 carry "spent": all costs that day, staff pay included. Earlier sheet days have no costs.
+  for (const h of d.history) { const x = at(h.day); x.hist = true; x.sales += +h.sales || 0; if (h.clients == null) x.known = false; else x.clients += +h.clients; if (h.spent == null) x.costs = false; else x.exp += +h.spent; }
   for (const e of d.expenses) at(e.day).exp += +e.amount || 0;
   return m;
 }
@@ -339,7 +340,8 @@ async function reportsView() {
   const [d, b] = await Promise.all([api("GET", `report?from=${from}&to=${to}`), compare ? api("GET", `report?from=${yearBack(from)}&to=${yearBack(end)}`) : null]);
   const days = daysOf(d), t = totals(days), before = b && totals(daysOf(b)), what = isNow ? "same days last year" : "a year before";
   const sales = d.sales.filter(s => !s.void), staff = d.pay.reduce((a, p) => a + p.total, 0);
-  const app = sales.length > 0 || d.expenses.length > 0, appSales = add(Object.values(days).filter(x => !x.hist), "sales"), left = appSales - t.exp - staff, mixed = Object.values(days).some(x => x.hist);
+  const app = sales.length > 0 || d.expenses.length > 0, costed = Object.values(days).filter(x => x.costs), left = add(costed, "sales") - add(costed, "exp") - staff;
+  const costs = app || Object.values(days).some(x => x.hist && x.costs), gaps = Object.values(days).some(x => !x.costs);
   // Bars: days for a week or month, months for a year or all time
   let bars;
   if (rp.by === "week" || rp.by === "month") {
@@ -363,9 +365,10 @@ async function reportsView() {
   const cats = Object.entries(d.expenses.reduce((o, e) => (o[e.cat] = (o[e.cat] || 0) + (+e.amount || 0), o), {})).sort((a, b) => b[1] - a[1]);
   let years = "";
   if (rp.by === "all") {
-    const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; }
+    const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false, exp: 0, cs: 0, nocost: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; if (x.costs) { r.exp += x.exp; r.cs += x.sales; } else r.nocost = true; }
+    for (const s of sales) if (y[s.day.slice(0, 4)]) y[s.day.slice(0, 4)].exp += s.commission || 0; // ponytail: commission only, the stay-out allowance is left out of the yearly table
     const ks = Object.keys(y).sort();
-    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : k === START.slice(0, 4) ? " (from July)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–"]))}</div>`;
+    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : k === START.slice(0, 4) ? " (from July)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
   }
   $("#dash").innerHTML = `
     <div class="kpis">
@@ -373,9 +376,9 @@ async function reportsView() {
       <div class="kpi"><span>Clients</span><b class="n">${t.clients.toLocaleString("en-PH")}</b>${compare ? change(t.clients, before.clients, what) : ""}</div>
       <div class="kpi"><span>Per client</span><b class="n">${t.per ? peso(t.per) : "–"}</b>${compare ? change(t.per, before.per, what) : ""}</div>
       <div class="kpi"><span>Per open day</span><b class="n">${t.open ? peso(t.sales / t.open) : "–"}</b></div>
-      ${app ? `<div class="kpi"><span>Expenses</span><b class="n">${peso(t.exp)}</b></div>
-      <div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>
-      <div class="kpi"><span>Left over${mixed ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
+      ${costs ? `<div class="kpi"><span>Expenses</span><b class="n">${peso(t.exp)}</b>${compare && before.exp ? change(t.exp, before.exp, what) : ""}</div>
+      ${app ? `<div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>` : ""}
+      <div class="kpi"><span>Left over${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
     </div>
     <div class="card"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
     ${years}
@@ -392,7 +395,7 @@ async function reportsView() {
       <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
     </div>` : `<p class="muted">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
     ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
-    ${app ? `<p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. ${mixed ? "*Days from the old Google Sheet have sales and clients only, so they are left out of Left over. Some sheet days have no client count. Services, payments and pay start with the app. " : ""}Voided sales are left out.</p>` : ""}`;
+    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (2025 to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record (before 2025) are left out of Left over." : ""} Voided sales are left out.</p>`;
 }
 function chart(items) {
   const W = 620, H = 200, pad = 28, max = Math.max(...items.map(d => d.v), 1), bw = (W - pad) / items.length;
