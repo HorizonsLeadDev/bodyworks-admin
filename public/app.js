@@ -292,7 +292,7 @@ const ROLES = ["in", "out", "cashier", "misc"];
 // ---------- Owner: reports (details for whoever helps her) ----------
 // Reports: how the business did over a week, month, year or its whole life, next to the same stretch a year before.
 // Days before the app come from the old Google Sheet (sales and clients only), stored in the "history" collection.
-const START = "2023-07-01"; // first day in the old sheet
+const START = "2025-01-01"; // history starts here: the first full year in the old sheet with sales, clients and expenses
 const addD = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const yearBack = x => (+x.slice(0, 4) - 1) + x.slice(4).replace("02-29", "02-28");
 const fmt = (x, o) => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { timeZone: "UTC", ...o });
@@ -368,7 +368,7 @@ async function reportsView() {
     const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false, exp: 0, cs: 0, nocost: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; if (x.costs) { r.exp += x.exp; r.cs += x.sales; } else r.nocost = true; }
     for (const s of sales) if (y[s.day.slice(0, 4)]) y[s.day.slice(0, 4)].exp += s.commission || 0; // ponytail: commission only, the stay-out allowance is left out of the yearly table
     const ks = Object.keys(y).sort();
-    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : k === START.slice(0, 4) ? " (from July)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
+    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
   }
   $("#dash").innerHTML = `
     <div class="kpis">
@@ -395,7 +395,7 @@ async function reportsView() {
       <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
     </div>` : `<p class="muted">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
     ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
-    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (2025 to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record (before 2025) are left out of Left over." : ""} Voided sales are left out.</p>`;
+    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Left over." : ""} Voided sales are left out.</p>`;
 }
 function chart(items) {
   const W = 620, H = 200, pad = 28, max = Math.max(...items.map(d => d.v), 1), bw = (W - pad) / items.length;

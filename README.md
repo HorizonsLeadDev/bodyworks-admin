@@ -6,7 +6,7 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
-  - Reports: Week / Month / Year / All time, each compared with the same days a year before: sales, clients, per client, best weekdays, busiest hours, therapists, services, expenses, payments. Days before the app come from the old Google Sheet (daily sales and clients, in the `history` collection, imported once by SQL in the D1 console; never committed here).
+  - Reports: Week / Month / Year / All time, each compared with the same days a year before: sales, clients, per client, best weekdays, busiest hours, therapists, services, expenses, payments. Days from Jan 2025 until the app come from the old Google Sheet (daily sales and clients, in the `history` collection, imported once by SQL in the D1 console; never committed here).
   - Employees: add, remove and set roles (stay-in, stay-out, cashier, miscellaneous). Only therapists show in the POS.
   - Settings: cashier password, penalties, prices, gift certificate codes, backup.
 
