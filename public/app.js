@@ -145,41 +145,55 @@ async function expenseView(step = 1, pick = {}) {
 }
 
 // ---------- POS (cashier) ----------
-let pos, pick = {};
+// A couple booking is one order with several services; each service has its own therapist
+let pos, pick = {}, order = [];
 async function posView() {
   pos = await api("GET", "pos"); pos.services.sort((a, b) => a.price - b.price);
   const groups = [...new Set(pos.services.map(s => s.group))];
   $("#main").innerHTML = `
     ${!pos.services.length ? `<div class="card">No services yet. Ask the owner to add them.</div>` : ""}
+    <div id="cart"></div>
     <p class="step" id="s1">1. Service</p>
     ${groups.map(g => `${g ? `<h3 class="muted grp">${esc(g)}</h3>` : ""}<div class="grid" role="group" aria-labelledby="s1">${pos.services.filter(s => s.group === g).map(s =>
       `<button class="pick" data-k="service" data-v="${esc(s.id)}"><b>${esc(s.name)}</b><span class="n">${peso(s.price)}</span></button>`).join("")}</div>`).join("")}
-    <p class="step" id="s2">2. Where</p>
-    <div class="chips" role="group" aria-labelledby="s2">${Object.entries(WHERE).map(([k, l]) => `<button class="pick" data-k="where" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
-    <p class="step" id="s3">3. Therapist</p>
-    <div class="chips" role="group" aria-labelledby="s3">${pos.therapists.map(t => `<button class="pick" data-k="therapist" data-v="${esc(t.id)}"><b>${esc(t.name)}</b></button>`).join("") || `<span class="muted">No therapists yet.</span>`}</div>
+    <p class="step" id="s2">2. Therapist</p>
+    <div class="chips" role="group" aria-labelledby="s2">${pos.therapists.map(t => `<button class="pick" data-k="therapist" data-v="${esc(t.id)}"><b>${esc(t.name)}</b></button>`).join("") || `<span class="muted">No therapists yet.</span>`}</div>
+    <button class="btn ghost wide" id="more" style="margin-top:14px">＋ Add another person to this order</button>
+    <p class="step" id="s3">3. Where</p>
+    <div class="chips" role="group" aria-labelledby="s3">${Object.entries(WHERE).map(([k, l]) => `<button class="pick" data-k="where" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
     <p class="step" id="s4">4. Payment</p>
     <div class="chips" role="group" aria-labelledby="s4">${Object.entries(PAY).map(([k, l]) => `<button class="pick" data-k="pay" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
     <div id="giftbox" hidden><label for="gift">Gift certificate code</label><input id="gift" placeholder="e.g. C12" autocapitalize="characters" autocomplete="off"></div>
     <div class="card" style="margin-top:24px"><h2>Today <span class="muted n" style="font-size:.9rem">${pos.day}</span></h2><div id="today"></div></div>`;
-  $("#main").onclick = e => { const b = e.target.closest(".pick"); if (!b) return; pick[b.dataset.k] = b.dataset.v; paint(); };
+  $("#main").onclick = e => {
+    const b = e.target.closest(".pick"); if (b) { pick[b.dataset.k] = b.dataset.v; return paint(); }
+    if (e.target.closest("#more")) { order.push({ service: pick.service, therapist: pick.therapist }); delete pick.service; delete pick.therapist; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
+    const x = e.target.closest("[data-drop]"); if (x) { order.splice(+x.dataset.drop, 1); paint(); }
+  };
   $("#gift").oninput = paint;
   $("#sell").onclick = sell;
-  pick = { where: "shop" }; paint(); today();
+  pick = { where: "shop" }; order = []; paint(); today();
 }
+const svcOf = id => pos.services.find(s => s.id === id), thOf = id => pos.therapists.find(t => t.id === id);
+// What will be saved: the services already added, plus the one being picked if it has a therapist
+const items = () => [...order, ...(pick.service && pick.therapist ? [{ service: pick.service, therapist: pick.therapist }] : [])];
 function paint() {
   document.querySelectorAll("#main .pick").forEach(b => b.setAttribute("aria-pressed", pick[b.dataset.k] === b.dataset.v));
   $("#giftbox").hidden = pick.pay !== "gift";
-  const svc = pos.services.find(s => s.id === pick.service), ready = svc && pick.therapist && pick.pay && (pick.pay !== "gift" || $("#gift").value.trim());
+  $("#more").disabled = !(pick.service && pick.therapist);
+  $("#cart").innerHTML = order.length ? `<div class="card cart"><h2>This order</h2><ul class="list">${order.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><br><span class="muted">${esc(thOf(it.therapist).name)}</span></div><span class="n">${peso(svcOf(it.service).price)}</span><button class="btn danger small" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">Take out</button></li>`).join("")}</ul>
+    <p class="muted">Now pick the next service and therapist${order.length ? ", or go to step 3 if that's everyone" : ""}.</p></div>` : "";
+  const list = items(), total = list.reduce((a, it) => a + svcOf(it.service).price, 0), half = pick.service && !pick.therapist;
+  const ready = list.length && !half && pick.pay && (pick.pay !== "gift" || $("#gift").value.trim());
   $("#sell").disabled = !ready;
-  $("#sell").textContent = !svc ? "Pick a service" : !pick.therapist ? "Pick a therapist" : !pick.pay ? "Pick a payment" : !ready ? "Enter the gift code" : `Record sale · ${peso(svc.price)}`;
+  $("#sell").textContent = half ? "Pick a therapist" : !list.length ? "Pick a service" : !pick.pay ? "Pick a payment" : !ready ? "Enter the gift code"
+    : `Record sale · ${list.length > 1 ? list.length + " services · " : ""}${peso(total)}`;
 }
 async function sell() {
-  const msg = $("#msg"); $("#sell").disabled = true;
+  const msg = $("#msg"), list = items(), total = list.reduce((a, it) => a + svcOf(it.service).price, 0); $("#sell").disabled = true;
   try {
-    await api("POST", "sales", { ...pick, gift: $("#gift").value });
-    const svc = pos.services.find(s => s.id === pick.service);
-    msg.className = "msg ok"; msg.textContent = `Saved: ${svc.name}, ${peso(svc.price)}.`;
+    await api("POST", "sales", { items: list, where: pick.where, pay: pick.pay, gift: $("#gift").value });
+    msg.className = "msg ok"; msg.textContent = `Saved: ${list.map(it => svcOf(it.service).name).join(" + ")}, ${peso(total)}.`;
     await posView(); scrollTo({ top: 0, behavior: "smooth" });
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; paint(); }
 }

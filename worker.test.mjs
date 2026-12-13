@@ -82,13 +82,19 @@ assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "e
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "C9" }), 400);
 const s3 = (await (await raw("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "c1" })).json()).id;
 assert.equal(await st("POST", "sales", cash, { service: "swedish", therapist: "bea", pay: "gift", gift: "C1" }), 409);
+// Couple booking: two services, two therapists, one order
+assert.equal(await st("POST", "sales", cash, { items: [], pay: "cash" }), 400);
+assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "cy" }], pay: "cash" }), 400);
+const couple = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "bea" }], pay: "card" })).json();
+assert.equal(couple.ids.length, 2);
 const today = (await get("pos", cash)).sales;
-assert.equal(today.length, 3);
+assert.equal(today.length, 5);
+assert.equal(today.filter(s => s.order === couple.order).length, 2);
 assert.ok(today.every(s => !("commission" in s)));
 
 const day = businessDay(), report = await get(`report?from=${day}&to=${day}`, boss);
-assert.deepEqual(report.sales.map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
-assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", clients: 2, sales: 1000, commission: 400, allowance: 150, penalties: 0, total: 550 });
+assert.deepEqual(report.sales.map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 150, "shop"], [500, 200, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
+assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", clients: 3, sales: 1500, commission: 550, allowance: 150, penalties: 0, total: 700 });
 assert.equal((await get("gifts", boss))[0].status, "used");
 
 // Void frees the gift certificate; the cashier can't void another day's sale

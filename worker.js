@@ -80,7 +80,7 @@ async function login(req, env) {
 }
 
 // What the cashier may see of a sale: no commission
-const cashierSale = s => ({ id: s.id, at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
+const cashierSale = s => ({ id: s.id, order: s.order || s.id, at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
 
 async function api(req, env, me, col, id, sub, url) {
   const owner = me.role === "owner", method = req.method;
@@ -99,10 +99,18 @@ async function api(req, env, me, col, id, sub, url) {
     });
   }
 
+  // One order can hold several services (a couple booking): items = [{ service, therapist }, ...].
+  // Each item is saved as its own sale, sharing the order id, payment and place; a gift certificate covers the order.
   if (col === "sales" && method === "POST" && !id) {
-    const d = await body(), svc = await get(env, "services", str(d.service, 64)), th = await get(env, "employees", str(d.therapist, 64));
-    if (!svc || svc.active === false) return fail("Pick a service", 400);
-    if (!isTherapist(th)) return fail("Pick a therapist", 400);
+    const d = await body(), list = Array.isArray(d.items) ? d.items.slice(0, 11) : [{ service: d.service, therapist: d.therapist }];
+    if (!list.length || list.length > 10) return fail("Add 1 to 10 services", 400);
+    const items = [];
+    for (const it of list) {
+      const svc = await get(env, "services", str(it?.service, 64)), th = await get(env, "employees", str(it?.therapist, 64));
+      if (!svc || svc.active === false) return fail("Pick a service", 400);
+      if (!isTherapist(th)) return fail("Pick a therapist", 400);
+      items.push({ svc, th });
+    }
     if (!PAYS.includes(d.pay)) return fail("Pick a payment", 400);
     const where = WHERES.includes(d.where) ? d.where : "shop";
     let gift = "";
@@ -113,10 +121,15 @@ async function api(req, env, me, col, id, sub, url) {
       if (g.status !== "active") return fail(`Gift certificate ${gift} is ${g.status || "not active"}`, 409);
       // ponytail: read-then-write, two phones redeeming the same code in the same second could both pass; fine for one front desk
     }
-    const sid = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), price = Number(svc.price) || 0;
-    await put(env, "sales", sid, { day, at, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift, by: me.role });
-    if (gift) await put(env, "gifts", gift, { ...(await get(env, "gifts", gift)), status: "used", usedOn: day, sale: sid });
-    return json({ id: sid }, 201);
+    const order = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), ids = [];
+    for (const [i, { svc, th }] of items.entries()) {
+      const sid = crypto.randomUUID(), price = Number(svc.price) || 0;
+      // The gift code sits on the first item, so voiding that item frees it
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role });
+      ids.push(sid);
+    }
+    if (gift) await put(env, "gifts", gift, { ...(await get(env, "gifts", gift)), status: "used", usedOn: day, sale: ids[0] });
+    return json({ id: ids[0], ids, order }, 201);
   }
   // Void instead of delete, so the owner still sees it. The cashier can only void today's sales.
   if (col === "sales" && method === "POST" && id && sub === "void") {

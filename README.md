@@ -2,7 +2,7 @@
 
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
-- **POS** for the cashier, phone-first: pick service, where (in the shop or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
+- **POS** for the cashier, phone-first: pick service and therapist (tap "+ Add another person" for a couple booking, one order with several services), then where (in the shop or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what to pay each therapist today, and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
