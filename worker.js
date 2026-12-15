@@ -37,6 +37,8 @@ const str = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
 const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
+// How long a service takes, for "Busy until" on the POS. The owner can set minutes per service in Settings.
+export const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90);
 export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
 
 // Therapist pay for a set of sales: commission, plus the allowance for each day a stay-out therapist worked, minus penalties
@@ -100,7 +102,9 @@ async function api(req, env, me, col, id, sub, url) {
     const day = businessDay();
     return json({
       day,
-      services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "" })),
+      services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s) })),
+      // Massages started but not paid yet, oldest first. A therapist is busy until start + service time.
+      open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
     });
@@ -108,18 +112,36 @@ async function api(req, env, me, col, id, sub, url) {
 
   // One order can hold several services (a couple booking): items = [{ service, therapist }, ...].
   // Each item is saved as its own sale, sharing the order id, payment and place; a gift certificate covers the order.
-  if (col === "sales" && method === "POST" && !id) {
-    const d = await body(), list = Array.isArray(d.items) ? d.items.slice(0, 11) : [{ service: d.service, therapist: d.therapist }];
-    if (!list.length || list.length > 10) return fail("Add 1 to 10 services", 400);
+  // Each item is a service and the therapist doing it; returns a message string when something is wrong
+  const readItems = async d => {
+    const list = Array.isArray(d.items) ? d.items.slice(0, 11) : [{ service: d.service, therapist: d.therapist }];
+    if (!list.length || list.length > 10) return "Add 1 to 10 services";
     const items = [];
     for (const it of list) {
       const svc = await get(env, "services", str(it?.service, 64)), th = await get(env, "employees", str(it?.therapist, 64));
-      if (!svc || svc.active === false) return fail("Pick a service", 400);
-      if (!isTherapist(th)) return fail("Pick a therapist", 400);
+      if (!svc || svc.active === false) return "Pick a service";
+      if (!isTherapist(th)) return "Pick a therapist";
       const disc = ["senior", "pwd"].includes(it.disc) ? it.disc : "", idNo = str(it.idNo, 30);
-      if (disc && !idNo) return fail("Enter the senior or PWD ID number", 400);
-      items.push({ svc, th, disc, idNo });
+      if (disc && !idNo) return "Enter the senior or PWD ID number";
+      items.push({ svc, th, disc, idNo, sid: str(it.service, 64), tid: str(it.therapist, 64) });
     }
+    return items;
+  };
+
+  // Start a massage: saved as in progress until the customer pays at the end
+  if (col === "open" && method === "POST" && !id) {
+    const d = await body(), items = await readItems(d);
+    if (typeof items === "string") return fail(items, 400);
+    const oid = crypto.randomUUID();
+    await put(env, "open", oid, { start: new Date().toISOString(), day: businessDay(), where: WHERES.includes(d.where) ? d.where : "shop",
+      items: items.map(({ svc, th, disc, idNo, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(disc && { disc, idNo }) })) });
+    return json({ id: oid }, 201);
+  }
+  if (col === "open" && method === "DELETE" && id) { await del(env, "open", id); return ok(); }
+
+  if (col === "sales" && method === "POST" && !id) {
+    const d = await body(), items = await readItems(d);
+    if (typeof items === "string") return fail(items, 400);
     if (!PAYS.includes(d.pay)) return fail("Pick a payment", 400);
     const where = WHERES.includes(d.where) ? d.where : "shop";
     let gift = "";
@@ -137,6 +159,8 @@ async function api(req, env, me, col, id, sub, url) {
       await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
+    // Paying for a massage that was started: it is no longer in progress
+    if (d.open) await del(env, "open", str(d.open, 64));
     if (gift) await put(env, "gifts", gift, { ...(await get(env, "gifts", gift)), status: "used", usedOn: day, sale: ids[0] });
     return json({ id: ids[0], ids, order }, 201);
   }

@@ -2,7 +2,7 @@
 
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
-- **POS** for the cashier, phone-first: pick service and therapist (tap "+ Add another person" for a couple booking, one order with several services), then where (At BodyWorks or outbound, i.e. home or hotel service), therapist and payment (cash, GCash, card or gift certificate), record the sale. Shows today's sales and lets the cashier void today's mistakes.
+- **POS** for the cashier, landscape tablet first (stacks on a phone): services and therapists on the left, the order on the right. Pick a service and therapist ("＋ Add" for more people in one order), then **Start massage** when it begins: it shows under In progress and the therapist shows "Busy until" (start + the service minutes set in Settings). At the end tap it, pick the payment (cash shows the change to give), and record the sale. A sale can also be recorded straight away. Where is In house or Outbound (home or hotel). The top bar shows the time and today's customers and sales; the Today's sales tab shows totals by payment and lets the cashier void today's mistakes.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.

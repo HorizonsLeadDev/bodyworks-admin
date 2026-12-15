@@ -62,7 +62,8 @@ assert.equal((await get("me", cash)).role, "cashier");
 
 // The cashier only gets the POS
 const pos = await get("pos", cash);
-assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "" }]);
+assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "", mins: 90 }]);
+assert.deepEqual(pos.open, []);
 assert.deepEqual(pos.therapists.map(t => t.name).sort(), ["Ana", "Bea"]); // only active therapists, not cashier, misc or removed
 assert.deepEqual(pos.therapists.map(t => Object.keys(t)), [["id", "name"], ["id", "name"]]); // no role, so no pay rate
 for (const path of ["report?from=2026-01-01&to=2026-12-31", "services", "employees", "gifts", "expenses", "history", "penalties", "backup"])
@@ -109,6 +110,17 @@ assert.equal((await get("gifts", boss))[0].status, "active");
 sql.prepare("UPDATE docs SET data = json_set(data, '$.day', '2026-01-01') WHERE id = ?").run(s1);
 assert.equal(await st("POST", `sales/${s1}/void`, cash, {}), 403);
 assert.equal(await st("POST", `sales/${s1}/void`, boss, {}), 204);
+// Start a massage, then pay at the end: in progress until paid, with the service time for "Busy until"
+assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "cy" }] }), 400);
+const op = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana" }], where: "outbound" })).json()).id;
+const inprog = (await get("pos", cash)).open;
+assert.deepEqual(inprog.map(o => [o.id, o.where, o.items[0].who, o.items[0].mins]), [[op, "outbound", "Ana", 90]]);
+assert.equal(await st("POST", "sales", cash, { items: inprog[0].items, where: "outbound", pay: "cash", open: op }), 201);
+assert.deepEqual((await get("pos", cash)).open, []);
+const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
+assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
+assert.deepEqual((await get("pos", cash)).open, []);
+assert.equal(await st("GET", "open", cash), 403);
 console.log("sales ok");
 
 // A new cashier password signs out old cashier devices, not the owner; logout ends a session

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Horizons symbol (from horizons-website favicon.svg) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="150dp" android:height="90dp"
+    android:viewportWidth="1000" android:viewportHeight="600">
+    <group>
+        <path android:fillColor="#FFFFFF" android:pathData="M30,378 C87,151 274,0 501,0 C728,0 913,151 969,378 L886,350 C829,184 681,82 501,82 C321,82 173,184 114,350 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0,528 Q500,195 1000,528 Q500,358 0,528 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M111,584 Q500,420 889,584 Q500,508 111,584 Z" />
+    </group>
+</vector>
