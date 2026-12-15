@@ -1,0 +1,71 @@
+# Builds the Horizons Kiosk tablet app (kiosk/) into an APK on every push that changes it.
+# Download it from the run's "Artifacts" section. See kiosk/README.md.
+name: Kiosk APK
+
+on:
+  push:
+    paths: ['kiosk/**', '.github/workflows/kiosk-apk.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kiosk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.KIOSK_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/kiosk.jks"
+            echo "KIOSK_KEYSTORE=$RUNNER_TEMP/kiosk.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No KIOSK_KEYSTORE_B64 secret: this APK uses a throwaway key. Fine for a test, but don't set it up on the shop tablet (updates would need a reset)."
+          fi
+      - name: Test and build
+        env:
+          KIOSK_KEYSTORE_PASSWORD: ${{ secrets.KIOSK_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon test assembleRelease
+          cp build/outputs/apk/release/*.apk horizons-kiosk.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horizons-kiosk-apk
+          path: kiosk/horizons-kiosk.apk
+
+  # Tries the APK on a tablet emulator and saves screenshots (Artifacts > kiosk-screens).
+  screens:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: horizons-kiosk-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          script: bash kiosk/tools/screens.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiosk-screens
+          path: shots/

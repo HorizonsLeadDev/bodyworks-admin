@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="400dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_card"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="32dp"
+    android:paddingTop="28dp"
+    android:paddingBottom="22dp">
+
+    <FrameLayout
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/bg_badge">
+
+        <ImageView
+            android:layout_width="36dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_symbol" />
+    </FrameLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/pin_title"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/pin_sub"
+        android:textColor="@color/slate"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/dots"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:letterSpacing="0.3"
+        android:textColor="@color/blue"
+        android:textSize="22sp" />
+
+    <TextView
+        android:id="@+id/message"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:accessibilityLiveRegion="polite"
+        android:minHeight="20dp"
+        android:textColor="@color/bad"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <GridLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:columnCount="3">
+
+        <Button android:id="@+id/k1" style="@style/Key" android:text="1" />
+        <Button android:id="@+id/k2" style="@style/Key" android:text="2" />
+        <Button android:id="@+id/k3" style="@style/Key" android:text="3" />
+        <Button android:id="@+id/k4" style="@style/Key" android:text="4" />
+        <Button android:id="@+id/k5" style="@style/Key" android:text="5" />
+        <Button android:id="@+id/k6" style="@style/Key" android:text="6" />
+        <Button android:id="@+id/k7" style="@style/Key" android:text="7" />
+        <Button android:id="@+id/k8" style="@style/Key" android:text="8" />
+        <Button android:id="@+id/k9" style="@style/Key" android:text="9" />
+        <Button
+            android:id="@+id/kCancel"
+            style="@style/Key"
+            android:background="@android:color/transparent"
+            android:text="@string/cancel"
+            android:textAllCaps="false"
+            android:textColor="@color/slate"
+            android:textSize="15sp" />
+        <Button android:id="@+id/k0" style="@style/Key" android:text="0" />
+        <Button
+            android:id="@+id/kOk"
+            style="@style/Key"
+            android:background="@drawable/bg_btn_primary"
+            android:text="@string/ok"
+            android:textAllCaps="false"
+            android:textColor="@color/white"
+            android:textSize="16sp" />
+    </GridLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/pin_hint"
+        android:textColor="@color/slate"
+        android:textSize="12sp" />
+</LinearLayout>

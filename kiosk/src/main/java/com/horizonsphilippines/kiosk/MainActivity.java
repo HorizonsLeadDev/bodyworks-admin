@@ -1,0 +1,169 @@
+package com.horizonsphilippines.kiosk;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.TextView;
+
+/** Splash, then the POS full screen and locked. Five taps on the top-left corner ask for the owner PIN. */
+public class MainActivity extends Activity {
+    static boolean reload; // set by Settings > Reload POS
+
+    private static boolean askedToPin; // without device owner Android asks before pinning; ask once per start
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable retry = this::load;
+    private WebView web;
+    private View splash;
+    private TextView status;
+    private String loadedUrl;
+    private boolean failed;
+    private int taps;
+    private long firstTap;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        Kiosk.apply(this);
+        setContentView(R.layout.activity_main);
+        web = findViewById(R.id.web);
+        splash = findViewById(R.id.splash);
+        status = findViewById(R.id.status);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setSupportZoom(false);
+        CookieManager.getInstance().setAcceptCookie(true); // keeps the cashier signed in
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !isPos(r.getUrl()); // links to other sites do nothing, so the cashier can't browse away
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (!failed) splash.animate().alpha(0f).setDuration(250).withEndAction(() -> splash.setVisibility(View.GONE));
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) offline();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                recreate(); // the page crashed: start fresh instead of closing the app
+                return true;
+            }
+        });
+
+        findViewById(R.id.corner).setOnClickListener(v -> cornerTap());
+        if (!Prefs.hasPin(this)) startActivity(new Intent(this, SettingsActivity.class)); // first run: set the PIN
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Kiosk.fullScreen(getWindow());
+        if (Prefs.flag(this, Prefs.KEEP_ON)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (reload || !Prefs.url(this).equals(loadedUrl)) {
+            reload = false;
+            load();
+        }
+        lockIfWanted();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) Kiosk.fullScreen(getWindow());
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); // never leaves the app
+    }
+
+    private void lockIfWanted() {
+        if (!Prefs.flag(this, Prefs.LOCK)) {
+            Kiosk.unlock(this);
+            return;
+        }
+        if (Kiosk.locked(this)) return;
+        if (Kiosk.isOwner(this) || !askedToPin) {
+            askedToPin = true;
+            try {
+                startLockTask();
+            } catch (RuntimeException ignored) {
+                // Android refused; the POS still runs, just not pinned
+            }
+        }
+    }
+
+    private void load() {
+        handler.removeCallbacks(retry);
+        failed = false;
+        loadedUrl = Prefs.url(this);
+        status.setText(Uri.parse(loadedUrl).getHost());
+        splash.setAlpha(1f);
+        splash.setVisibility(View.VISIBLE);
+        web.loadUrl(loadedUrl);
+    }
+
+    private void offline() {
+        failed = true;
+        splash.animate().cancel();
+        splash.setAlpha(1f);
+        splash.setVisibility(View.VISIBLE);
+        status.setText(R.string.offline);
+        handler.removeCallbacks(retry);
+        handler.postDelayed(retry, 5000);
+    }
+
+    private boolean isPos(Uri u) {
+        String host = Uri.parse(Prefs.url(this)).getHost();
+        return "https".equals(u.getScheme()) && host != null && host.equalsIgnoreCase(u.getHost());
+    }
+
+    private void cornerTap() {
+        long now = SystemClock.uptimeMillis();
+        if (now - firstTap > 3000) {
+            taps = 0;
+            firstTap = now;
+        }
+        if (++taps >= 5) {
+            taps = 0;
+            new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class))).show();
+        }
+    }
+}
