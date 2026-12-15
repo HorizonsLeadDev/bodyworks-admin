@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ shows its own launch screen first; make it Horizons Blue too. -->
+    <style name="Kiosk.Splash">
+        <item name="android:windowBackground">@color/blue</item>
+        <item name="android:windowSplashScreenBackground">@color/blue</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

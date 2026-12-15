@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Horizons Blue brand -->
+<resources>
+    <color name="blue">#0841BD</color>
+    <color name="navy">#102548</color>
+    <color name="ice">#EFF4FC</color>
+    <color name="slate">#52627A</color>
+    <color name="line">#D8E2F2</color>
+    <color name="field">#C9D5E8</color>
+    <color name="good">#17703F</color>
+    <color name="good_bg">#E3F4EA</color>
+    <color name="bad">#B42318</color>
+    <color name="white">#FFFFFF</color>
+</resources>

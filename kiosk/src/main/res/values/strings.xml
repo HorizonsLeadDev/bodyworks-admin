@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Horizons Kiosk</string>
+    <string name="starting">Starting BodyWorks POS</string>
+    <string name="footer">BUILT BY HORIZONS · CEBU</string>
+    <string name="offline">No internet, retrying…</string>
+
+    <string name="pin_title">Owner PIN</string>
+    <string name="pin_sub">Enter your PIN to open kiosk settings</string>
+    <string name="pin_hint">Closes by itself after 20 seconds</string>
+    <string name="pin_wrong">Wrong PIN</string>
+    <string name="pin_locked">Too many wrong tries. Wait %d s.</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="for_client">for BodyWorks</string>
+    <string name="side_version">Version %s · horizonsphilippines.com</string>
+    <string name="nav_kiosk">Kiosk settings</string>
+    <string name="nav_security">Security</string>
+    <string name="nav_wifi">Wi-Fi</string>
+    <string name="nav_about">About</string>
+
+    <string name="setup_banner">Welcome. Set an owner PIN below, then tap Save. Keep it secret from staff.</string>
+    <string name="kiosk_sub">Changes apply when you tap Save.</string>
+    <string name="pos_app">POS APP</string>
+    <string name="pos_address">POS address</string>
+    <string name="test">Test</string>
+    <string name="keep_on">Keep screen on</string>
+    <string name="owner_pin">OWNER PIN</string>
+    <string name="current_pin">Current PIN</string>
+    <string name="new_pin">New PIN (4 to 6 digits)</string>
+    <string name="change_pin">Change PIN</string>
+    <string name="start_lock">START AND LOCK</string>
+    <string name="boot">Start on boot</string>
+    <string name="boot_sub">Opens the POS when the tablet turns on (needs device owner)</string>
+    <string name="lock">Lock to this app</string>
+    <string name="lock_sub">Hides Home, Back and notifications</string>
+    <string name="lock_status">LOCK STATUS</string>
+    <string name="device_owner">Device owner</string>
+    <string name="device_owner_sub">Strong lock, set once over USB</string>
+    <string name="pos_reachable">POS reachable</string>
+    <string name="pos_reachable_sub">Checked when this screen opens</string>
+    <string name="exit">Exit kiosk</string>
+    <string name="reload">Reload POS</string>
+    <string name="save">Save</string>
+
+    <string name="security_sub">Who tried the PIN, and the strong lock.</string>
+    <string name="pin_rules">PIN RULES</string>
+    <string name="pin_rules_text">5 wrong PINs lock the keypad for 1 minute. The PIN keypad closes after 20 seconds, and these settings close after 2 minutes untouched.</string>
+    <string name="attempts">RECENT PIN ATTEMPTS</string>
+    <string name="no_attempts">No PIN attempts yet.</string>
+    <string name="owner_text">With device owner on, staff can\'t leave the POS, open other apps or change Android settings, and the tablet boots straight into the POS. Remove it only before resetting or selling the tablet.</string>
+    <string name="remove_owner">Remove device owner</string>
+    <string name="remove_owner_title">Remove device owner?</string>
+    <string name="remove_owner_text">The strong lock goes away and can only come back with the USB setup. Do this before resetting or selling the tablet.</string>
+    <string name="remove">Remove</string>
+
+    <string name="wifi_sub">The network the POS uses.</string>
+    <string name="wifi_now">CONNECTION</string>
+    <string name="wifi_on">Connected to %1$s\nSignal: %2$s</string>
+    <string name="wifi_this">Wi-Fi</string>
+    <string name="wifi_other">Connected, but not over Wi-Fi</string>
+    <string name="wifi_none">Not connected. The POS needs internet.</string>
+    <string name="signal_strong">strong</string>
+    <string name="signal_ok">OK</string>
+    <string name="signal_weak">weak, move the router or tablet closer</string>
+    <string name="choose_wifi">Choose Wi-Fi network</string>
+    <string name="wifi_help">Opens Android\'s Wi-Fi list. Kiosk mode is paused while you pick a network and comes back when you return to the POS.</string>
+
+    <string name="about_sub">Version, tablet and help.</string>
+    <string name="about_app">THIS APP</string>
+    <string name="about_text">Horizons Kiosk %1$s\nTablet: %2$s\nAndroid %3$s</string>
+    <string name="help">HELP</string>
+    <string name="help_text">Made by Horizons, Cebu.\nprojects@horizonsphilippines.com\nhorizonsphilippines.com</string>
+    <string name="usb">ONE-TIME USB SETUP (STRONG LOCK)</string>
+    <string name="usb_text">1. Reset the tablet and skip adding any Google or Samsung account.\n2. Turn on Developer options and USB debugging.\n3. On the PC: adb install horizons-kiosk.apk\n4. adb shell dpm set-device-owner com.horizonsphilippines.kiosk/.KioskAdmin\n5. Open Horizons Kiosk and set the owner PIN.\nThe full guide is in the bodyworks-admin repo, kiosk/README.md.</string>
+
+    <string name="active">● Active</string>
+    <string name="not_set">Not set up</string>
+    <string name="online">● Online</string>
+    <string name="offline_short">● Offline</string>
+    <string name="checking">Checking…</string>
+    <string name="test_ok">The POS answered</string>
+    <string name="test_bad">Can\'t reach that address</string>
+    <string name="set_pin_first">Set an owner PIN first</string>
+    <string name="current_pin_wrong">Current PIN is wrong</string>
+    <string name="pin_rule">The PIN must be 4 to 6 digits</string>
+    <string name="pin_changed">PIN saved</string>
+    <string name="url_rule">The address must start with https://</string>
+    <string name="saved">Saved</string>
+</resources>
