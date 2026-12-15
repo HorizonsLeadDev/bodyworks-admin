@@ -58,6 +58,11 @@ adb shell am start -n $PKG/.MainActivity
 sleep 8
 echo "REOPENED:"; adb shell dumpsys activity activities | grep mLockTaskModeState
 
+# Holding the logo for 3 seconds also asks for the PIN
+adb shell input swipe 100 60 100 60 3500
+shot 10b-long-press 2
+tap_id kCancel
+
 # Home key must not leave the POS
 adb shell input keyevent KEYCODE_BACK
 sleep 2

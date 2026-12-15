@@ -79,11 +79,12 @@
             android:textSize="13sp" />
     </FrameLayout>
 
-    <!-- Invisible: 5 taps here ask for the owner PIN. Top-left, away from Sign out. -->
+    <!-- Invisible: 5 quick taps here, or holding for 3 s, ask for the owner PIN. Covers the BodyWorks logo in the
+         POS top bar (64dp tall, 140dp wide), and stops before the New sale tab and the menu. -->
     <View
         android:id="@+id/corner"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="140dp"
+        android:layout_height="64dp"
         android:layout_gravity="top|start"
         android:contentDescription="@string/pin_title"
         android:clickable="true"
