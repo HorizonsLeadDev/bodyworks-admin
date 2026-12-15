@@ -5,7 +5,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const peso = n => "₱" + Math.round(n).toLocaleString("en-PH");
 const PAY = { cash: "Cash", gcash: "GCash", card: "Card", gift: "Gift certificate" };
 const DISC = { "": "None", senior: "Senior citizen −20%", pwd: "PWD −20%" };
-const WHERE = { shop: "At BodyWorks", outbound: "Outbound service" }; // outbound = home or hotel
+const WHERE = { shop: "In house", outbound: "Outbound service" }; // outbound = home or hotel
 const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out therapist", "30% of each service + ₱150 a day"], cashier: ["Cashier", "₱700 a day"], misc: ["Miscellaneous", "₱2,000 a month"] };
 // Line icons (24px grid, drawn in the text colour) instead of emoji, so they match the brand
 const ICONS = {
@@ -55,7 +55,15 @@ let me, tab;
 async function start() {
   try { me = await api("GET", "me"); } catch { return; }
   document.body.classList.toggle("big", me.role === "owner");
-  $("#who").innerHTML = `${me.role === "cashier" ? `<span class="role">Cashier</span>` : ""}<button class="link" id="out">Sign out</button>`;
+  if (me.role === "cashier") {
+    // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
+    document.body.classList.add("pos");
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button></nav>`);
+    $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
+    $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
+      <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
+    tick();
+  } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
     const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
@@ -68,14 +76,10 @@ async function start() {
 function show(t) {
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
   document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === t ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  $("#bar").hidden = t !== "pos"; $("#msg").textContent = "";
+  document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));
   $("#main").onclick = $("#main").onchange = null;
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView })[t]();
-}
-function toast(text) {
-  const t = $("#toast"); t.textContent = text; t.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3500);
+  ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView, sales: salesView })[t]();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
 addEventListener("unhandledrejection", e => {
@@ -91,7 +95,7 @@ function confirmTap(b, text) {
 }
 
 function login() {
-  $("#tabs").hidden = true; $("#bar").hidden = true; $("#who").textContent = "";
+  $("#tabs").hidden = true; $("#who").textContent = ""; $("#ctabs")?.remove(); document.body.classList.remove("pos");
   document.body.classList.add("big");
   $("#main").innerHTML = `<form class="center card" id="lf"><img class="mark" src="/img/logo.png" alt="BodyWorks Massage" width="260" height="86"><h2>Welcome</h2><label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required autofocus>
@@ -183,81 +187,180 @@ async function expenseView(step = 1, pick = {}) {
 }
 
 // ---------- POS (cashier) ----------
-// A couple booking is one order with several services; each service has its own therapist
-let pos, pick = {}, order = [];
+// Landscape tablet: choices on the left, the order on the right. A massage is started when it begins
+// (so the therapist shows as busy) and paid at the end; a sale can also be recorded straight away.
+let pos, pick = {}, order = [], openId = null, cashIn = null;
+const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90); // same default as the server
+const clock = t => new Date(t).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+// When each therapist is free again: start of their in-progress massage plus its length
+function busy() {
+  const b = {};
+  for (const o of pos.open) for (const it of o.items) b[it.therapist] = Math.max(b[it.therapist] || 0, Date.parse(o.start) + it.mins * 60e3);
+  return b;
+}
 async function posView() {
   pos = await api("GET", "pos"); pos.services.sort((a, b) => a.price - b.price);
+  stats();
   const groups = [...new Set(pos.services.map(s => s.group))];
-  $("#main").innerHTML = `
+  $("#main").innerHTML = `<div class="posgrid"><section class="posleft">
+    <div id="inprog"></div>
     ${!pos.services.length ? `<div class="card">No services yet. Ask the owner to add them.</div>` : ""}
-    <div id="cart"></div>
-    <p class="step" id="s1">1. Service</p>
-    ${groups.map(g => `${g ? `<h3 class="muted grp">${esc(g)}</h3>` : ""}<div class="grid" role="group" aria-labelledby="s1">${pos.services.filter(s => s.group === g).map(s =>
-      `<button class="pick" data-k="service" data-v="${esc(s.id)}"><b>${esc(s.name)}</b><span class="n">${peso(s.price)}</span></button>`).join("")}</div>`).join("")}
-    <p class="step" id="s2">2. Therapist</p>
-    <div class="chips" role="group" aria-labelledby="s2">${pos.therapists.map(t => `<button class="pick" data-k="therapist" data-v="${esc(t.id)}"><b>${esc(t.name)}</b></button>`).join("") || `<span class="muted">No therapists yet.</span>`}</div>
-    <p class="step" id="sd">3. Discount <span class="opt">if any</span></p>
-    <div class="chips" role="group" aria-labelledby="sd">${Object.entries(DISC).map(([k, l]) => `<button class="pick" data-k="disc" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
-    <div id="idbox" hidden><label for="idno">ID number</label><input id="idno" autocomplete="off" maxlength="30" placeholder="From the senior or PWD ID"></div>
-    <button class="btn ghost wide" id="more" style="margin-top:14px">＋ Add another person to this order</button>
-    <p class="step" id="s3">4. Where</p>
-    <div class="chips" role="group" aria-labelledby="s3">${Object.entries(WHERE).map(([k, l]) => `<button class="pick" data-k="where" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
-    <p class="step" id="s4">5. Payment</p>
-    <div class="chips" role="group" aria-labelledby="s4">${Object.entries(PAY).map(([k, l]) => `<button class="pick" data-k="pay" data-v="${k}"><b>${l}</b></button>`).join("")}</div>
+    <h2 class="stp" id="s1"><span class="num" id="n1">1</span>Service</h2>
+    ${groups.map(g => `${g ? `<p class="grp">${esc(g)}</p>` : ""}<div class="grid" role="group" aria-labelledby="s1">${pos.services.filter(s => s.group === g).map(s =>
+      `<button class="pick svc" data-k="service" data-v="${esc(s.id)}"><b>${esc(s.name)}</b><span class="n p">${peso(s.price)}</span></button>`).join("")}</div>`).join("")}
+    <h2 class="stp" id="s2"><span class="num" id="n2">2</span>Therapist</h2>
+    <div class="ths" id="ths" role="group" aria-labelledby="s2"></div>
+  </section>
+  <aside class="panel" aria-label="This order">
+    <div class="phead"><h2 id="ptitle">This order</h2><button class="link dark" id="clear" hidden>Clear</button></div>
+    <ul class="lines" id="lines"></ul>
+    <button class="addbtn" id="more">＋ Add</button>
+    <div class="prow"><span>Discount</span><span class="tog" role="group" aria-label="Discount">${Object.entries({ "": "None", senior: "Senior", pwd: "PWD" }).map(([k, l]) => `<button data-k="disc" data-v="${k}">${l}</button>`).join("")}</span></div>
+    <div id="idbox" hidden><label for="idno">Senior or PWD ID number</label><input id="idno" autocomplete="off" maxlength="30"></div>
+    <div class="prow"><span>Where</span><span class="tog" role="group" aria-label="Where">${Object.entries(WHERE).map(([k, l]) => `<button data-k="where" data-v="${k}">${l.replace(" service", "")}</button>`).join("")}</span></div>
+    <p class="plabel" id="s3">Payment</p>
+    <div class="pays" role="group" aria-labelledby="s3">${Object.entries(PAY).map(([k, l]) => `<button class="pick" data-k="pay" data-v="${k}">${l}</button>`).join("")}</div>
     <div id="giftbox" hidden><label for="gift">Gift certificate code</label><input id="gift" placeholder="e.g. C12" autocapitalize="characters" autocomplete="off"></div>
-    <details class="card" id="todaybox" style="margin-top:24px"><summary id="todaysum">Today's sales</summary><div id="today"></div></details>`;
-  $("#main").onclick = e => {
-    const b = e.target.closest(".pick");
+    <div class="cash" id="cashbox" hidden><b>Cash received</b><div class="q" id="quick"></div><div class="chg" id="change"></div></div>
+    <div class="grow"></div>
+    <div class="actions"><div class="tot"><span>Total</span><b class="n" id="total">₱0</b></div>
+      <p class="msg err" id="pmsg" role="alert"></p>
+      <div class="btns"><button class="btn ghost" id="startbtn">Start massage</button><button class="btn" id="sell" disabled>Pick a service</button></div></div>
+  </aside></div>`;
+  $("#main").onclick = async e => {
+    const b = e.target.closest("[data-k]");
     if (b) {
-      pick[b.dataset.k] = b.dataset.v; paint();
-      // Move the next step into view so the cashier scrolls less
-      const next = b.dataset.k === "service" && !pick.therapist ? "#s2" : b.dataset.k === "therapist" ? "#sd" : b.dataset.k === "pay" && pick.pay === "gift" ? "#giftbox" : "";
-      if (next) $(next).scrollIntoView({ behavior: "smooth", block: "start" });
+      pick[b.dataset.k] = b.dataset.v;
+      if (b.dataset.k === "pay") cashIn = null;
+      paint();
+      if (b.dataset.k === "service" && !pick.therapist) $("#s2").scrollIntoView({ behavior: "smooth", block: "start" });
+      if (b.dataset.k === "pay" && pick.pay === "gift") $("#gift").focus();
       return;
     }
+    const q = e.target.closest("[data-cash]"); if (q) { cashIn = +q.dataset.cash; $("#cashin").value = ""; return paint(); }
     if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
-    const x = e.target.closest("[data-drop]"); if (x) { order.splice(+x.dataset.drop, 1); paint(); }
+    const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
+    const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
+    if (e.target.closest("#clear")) {
+      if (openId) { if (!confirmTap($("#clear"), "Tap again to cancel it")) return; await api("DELETE", "open/" + openId); return posView(); }
+      return reset();
+    }
+    if (e.target.closest("#startbtn")) return startMassage();
+    if (e.target.closest("#sell")) return sell();
   };
   $("#gift").oninput = $("#idno").oninput = paint;
-  $("#sell").onclick = sell;
-  pick = { where: "shop", disc: "" }; order = []; paint(); today();
+  reset();
+}
+function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = ""; $("#pmsg").textContent = ""; paint(); }
+// Paying at the end for a massage that was started
+function loadOpen(o) {
+  if (!o) return;
+  reset(); openId = o.id; pick.where = o.where || "shop";
+  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, disc, idNo }) => ({ service, therapist, ...(disc && { disc, idNo }) }));
+  paint(); $(".panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 const svcOf = id => pos.services.find(s => s.id === id), thOf = id => pos.therapists.find(t => t.id === id);
 // What will be saved: the services already added, plus the one being picked if it has a therapist
 const cur = () => ({ service: pick.service, therapist: pick.therapist, ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
 const items = () => [...order, ...(pick.service && pick.therapist ? [cur()] : [])];
 const priceOf = it => it.disc ? Math.round(svcOf(it.service).price * 0.8) : svcOf(it.service).price; // same 20% as the server
+const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
 function paint() {
-  document.querySelectorAll("#main .pick").forEach(b => b.setAttribute("aria-pressed", pick[b.dataset.k] === b.dataset.v));
-  $("#giftbox").hidden = pick.pay !== "gift";
-  $("#idbox").hidden = !pick.disc;
-  const needId = pick.disc && !$("#idno").value.trim();
+  document.querySelectorAll("#main [data-k]").forEach(b => b.setAttribute("aria-pressed", (pick[b.dataset.k] ?? "") === b.dataset.v));
+  // In progress: who is with a customer, and since when
+  const now = Date.now();
+  $("#inprog").innerHTML = pos.open.length ? `<h2 class="stp"><span class="num busyn">${pos.open.length}</span>In progress</h2><div class="inprog">${pos.open.map(o => {
+    const end = Math.max(...o.items.map(it => Date.parse(o.start) + it.mins * 60e3)), done = end <= now;
+    return `<button class="ip${o.id === openId ? " on" : ""}${done ? " due" : ""}" data-open="${esc(o.id)}"><b>${o.items.map(it => esc(it.who)).join(", ")}</b><span>${o.items.map(it => esc(it.name)).join(", ")}</span>
+      <small>${done ? `Finished ${clock(end)} · tap to pay` : `Started ${clock(o.start)} · until ${clock(end)}`}</small></button>`; }).join("")}</div>` : "";
+  const b = busy();
+  $("#ths").innerHTML = pos.therapists.map(t => { const until = b[t.id], on = pick.therapist === t.id;
+    return `<button class="th${until && !on ? " busy" : ""}" data-k="therapist" data-v="${esc(t.id)}" aria-pressed="${on}"><b>${esc(t.name)}</b><small>${until ? (until > now ? "Busy until " + clock(until) : "Finishing up") : "Free"}</small></button>`; }).join("") || `<span class="muted">No therapists yet.</span>`;
+  $("#n1").classList.toggle("fin", !!(pick.service || order.length)); $("#n2").classList.toggle("fin", !!(pick.therapist || order.length));
+  // The order panel
+  const half = pick.service && !pick.therapist, list = items(), total = totalOf(), needId = pick.disc && !$("#idno").value.trim();
+  const o = openId && pos.open.find(v => v.id === openId);
+  $("#ptitle").textContent = o ? `Started ${clock(o.start)}` : "This order";
+  $("#clear").hidden = !openId && !list.length && !pick.service; $("#clear").textContent = openId ? "Cancel massage" : "Clear";
+  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
+    half ? `<li class="next"><div class="grow"><b>${esc(svcOf(pick.service).name)}</b><small>Pick a therapist</small></div><b class="n">${peso(svcOf(pick.service).price)}</b><button class="x" data-drop="${order.length}" aria-label="Take out">✕</button></li>` : ""].join("")
+    || `<li class="empty">Pick a service and a therapist.</li>`;
   $("#more").disabled = !(pick.service && pick.therapist) || needId;
-  $("#cart").innerHTML = order.length ? `<div class="card cart"><h2>This order</h2><ul class="list">${order.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><br><span class="muted">${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</span></div><span class="n">${peso(priceOf(it))}</span><button class="btn danger small" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">Take out</button></li>`).join("")}</ul>
-    <p class="muted">Now pick the next service and therapist${order.length ? ", or go to step 4 if that's everyone" : ""}.</p></div>` : "";
-  const list = items(), total = list.reduce((a, it) => a + priceOf(it), 0), half = pick.service && !pick.therapist;
+  $("#idbox").hidden = !pick.disc;
+  $("#giftbox").hidden = pick.pay !== "gift";
+  // Cash: quick amounts the customer is likely to hand over, and the change to give back
+  $("#cashbox").hidden = pick.pay !== "cash" || !total;
+  if (pick.pay === "cash" && total) {
+    const quick = [total, ...[100, 500, 1000].map(n => Math.ceil(total / n) * n).filter((v, i, a) => v > total && a.indexOf(v) === i)].slice(0, 3);
+    // Keep what the cashier typed when the panel redraws
+    const focused = document.activeElement?.id === "cashin", typed = focused ? $("#cashin").value : cashIn != null && !quick.includes(cashIn) ? String(cashIn) : "";
+    $("#quick").innerHTML = quick.map((v, i) => `<button data-cash="${v}" aria-pressed="${cashIn === v}">${i ? peso(v) : "Exact"}</button>`).join("") + `<input id="cashin" class="amt" inputmode="numeric" placeholder="₱ Amount" aria-label="Cash received" value="${typed}">`;
+    const ci = $("#cashin"); ci.oninput = () => { cashIn = +ci.value.replace(/\D/g, "") || null; paintChange(); };
+    if (focused) { ci.focus(); ci.setSelectionRange(typed.length, typed.length); }
+    paintChange();
+  }
+  $("#total").textContent = peso(total);
   const ready = list.length && !half && !needId && pick.pay && (pick.pay !== "gift" || $("#gift").value.trim());
   $("#sell").disabled = !ready;
-  $("#sum").textContent = [...list.map(it => `${svcOf(it.service).name} (${thOf(it.therapist).name})`), half ? svcOf(pick.service).name + " (pick therapist)" : "", pick.pay ? PAY[pick.pay] : "", pick.where === "outbound" ? "Outbound" : ""].filter(Boolean).join(" · ");
-  $("#sell").textContent = half ? "Pick a therapist" : needId ? "Enter the ID number" : !list.length ? "Pick a service" : !pick.pay ? "Pick a payment" : !ready ? "Enter the gift code"
-    : `Record sale · ${list.length > 1 ? list.length + " services · " : ""}${peso(total)}`;
+  $("#sell").textContent = half ? "Pick a therapist" : needId ? "Enter the ID number" : !list.length ? "Pick a service" : !pick.pay ? "Pick a payment" : !ready ? "Enter the gift code" : `Record sale · ${peso(total)}`;
+  $("#startbtn").hidden = !!openId; $("#startbtn").disabled = !list.length || half || needId;
+}
+function paintChange() {
+  const total = totalOf(), c = $("#change");
+  c.className = "chg" + (cashIn != null && cashIn < total ? " short" : "");
+  c.innerHTML = cashIn == null ? "" : cashIn < total ? `<span>Short by</span><b class="n">${peso(total - cashIn)}</b>` : `<span>Change to give</span><b class="n">${peso(cashIn - total)}</b>`;
+  document.querySelectorAll("[data-cash]").forEach(b => b.setAttribute("aria-pressed", cashIn === +b.dataset.cash && !$("#cashin").value));
+}
+// A big confirmation that goes away by itself, so the cashier knows it worked
+$("#done").onclick = () => $("#done").hidden = true;
+function done(title, detail) {
+  $("#donet").textContent = title; $("#doned").innerHTML = detail; $("#done").hidden = false;
+  clearTimeout(done.t); done.t = setTimeout(() => $("#done").hidden = true, 2600);
+}
+async function startMassage() {
+  const list = items(); $("#startbtn").disabled = true;
+  try {
+    await api("POST", "open", { items: list, where: pick.where });
+    done("Massage started", list.map(it => `${esc(thOf(it.therapist).name)} until ${clock(Date.now() + minsOf(svcOf(it.service)) * 60e3)}`).join("<br>"));
+    posView();
+  } catch (e) { $("#pmsg").textContent = e.message; paint(); }
 }
 async function sell() {
-  const msg = $("#msg"), list = items(), total = list.reduce((a, it) => a + priceOf(it), 0); $("#sell").disabled = true;
+  const list = items(), total = totalOf(), change = pick.pay === "cash" && cashIn > total ? cashIn - total : 0; $("#sell").disabled = true;
   try {
-    await api("POST", "sales", { items: list, where: pick.where, pay: pick.pay, gift: $("#gift").value });
-    msg.textContent = ""; await posView(); scrollTo({ top: 0, behavior: "smooth" });
-    toast(`Saved · ${peso(total)}`);
-  } catch (e) { msg.className = "msg err"; msg.textContent = e.message; paint(); }
+    await api("POST", "sales", { items: list, where: pick.where, pay: pick.pay, gift: $("#gift").value, ...(openId && { open: openId }) });
+    done("Sale recorded", `${list.map(it => esc(svcOf(it.service).name)).join(", ")} · ${peso(total)} ${PAY[pick.pay].toLowerCase()}${change ? `<br><b>Give ${peso(change)} change</b>` : ""}`);
+    posView();
+  } catch (e) { $("#pmsg").textContent = e.message; paint(); }
 }
-function today() {
-  const live = pos.sales.filter(s => !s.void), by = k => live.filter(s => s.pay === k).reduce((a, s) => a + s.price, 0);
-  $("#todaysum").innerHTML = `Today's sales <span class="muted n">· ${live.length} ${live.length === 1 ? "client" : "clients"} · ${peso(live.reduce((a, s) => a + s.price, 0))}</span>`;
-  $("#today").innerHTML = !pos.sales.length ? `<p class="muted">No sales yet today.</p>` : `
-    <p class="n"><b>${live.length}</b> clients · <b>${peso(live.reduce((a, s) => a + s.price, 0))}</b><br><span class="muted">Cash ${peso(by("cash"))} · GCash ${peso(by("gcash"))} · Card ${peso(by("card"))} · Gift ${peso(by("gift"))}</span></p>
-    <ul class="list">${pos.sales.map(s => `<li><div class="grow ${s.void ? "void" : ""}"><b>${esc(s.service)}</b><br><span class="muted">${new Date(s.at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })} · ${esc(s.therapist)} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${s.where && s.where !== "shop" ? " · " + WHERE[s.where] : ""}${s.disc ? " · " + DISC[s.disc] : ""}${s.void ? " · voided" : ""}</span></div>
-      <span class="n">${peso(s.price)}</span>${s.void ? "" : `<button class="btn danger small" data-void="${s.id}" aria-label="Void ${esc(s.service)}">Void</button>`}</li>`).join("")}</ul>`;
-  $("#today").onclick = async e => { const b = e.target.closest("[data-void]"); if (b && confirmTap(b, "Tap again to void")) { await api("POST", `sales/${b.dataset.void}/void`, {}); posView(); } };
+// Customers and sales so far today, in the top bar
+function stats() {
+  const live = pos.sales.filter(s => !s.void);
+  $("#ccust").textContent = live.length; $("#csales").textContent = peso(live.reduce((a, s) => a + s.price, 0));
+}
+function tick() {
+  if (!$("#ctime")) return;
+  $("#ctime").textContent = clock(Date.now());
+  $("#cdate").textContent = new Date().toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", timeZone: "Asia/Manila" });
+}
+setInterval(() => { tick(); if (tab === "pos" && pos && $("#ths")) paint(); }, 20e3);
+// Today's sales tab: totals by payment, each order once (a group order has one Void for everyone), customers per therapist
+async function salesView() {
+  pos = await api("GET", "pos"); stats();
+  const live = pos.sales.filter(s => !s.void), sum = l => l.reduce((a, s) => a + s.price, 0), by = k => sum(live.filter(s => s.pay === k));
+  const orders = Object.values(pos.sales.reduce((a, s) => ((a[s.order] ||= []).push(s), a), {}));
+  const per = {}; for (const s of live) per[s.therapist] = (per[s.therapist] || 0) + 1;
+  const tile = (l, v) => `<div class="tile"><small>${l}</small><b class="n">${v}</b></div>`;
+  $("#main").innerHTML = `<div class="salesv">
+    <div class="tiles">${tile("Customers", live.length)}${tile("Total sales", peso(sum(live)))}${tile("Cash", peso(by("cash")))}${tile("GCash", peso(by("gcash")))}${tile("Card", peso(by("card")))}${by("gift") ? tile("Gift certificate", peso(by("gift"))) : ""}</div>
+    <div class="scols"><div class="card"><h2>Sales, newest first</h2>${!orders.length ? `<p class="muted">No sales yet today.</p>` : `<ul class="list srows">${orders.map(l => {
+      const s = l[0], v = l.every(x => x.void), names = [...new Set(l.map(x => x.service))], tags = [l.length > 1 && `${l.length} people`, ...new Set(l.map(x => x.disc && DISC[x.disc])), s.where === "outbound" && "Outbound"].filter(Boolean);
+      return `<li class="${v ? "void" : ""}"><span class="t n">${clock(s.at)}</span><div class="grow"><b>${esc(names.length === 1 && l.length > 1 ? `${names[0]} ×${l.length}` : names.join(", "))}</b>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}
+        <small>${esc([...new Set(l.map(x => x.therapist))].join(", "))} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${v ? " · voided" : ""}</small></div><b class="n amt">${peso(sum(l))}</b>
+        ${v ? "<span></span>" : `<button class="btn danger small" data-void="${l.filter(x => !x.void).map(x => x.id).join(",")}" aria-label="Void ${esc(names.join(", "))}">Void</button>`}</li>`; }).join("")}</ul>`}</div>
+    <div class="card"><h2>Customers per therapist</h2>${Object.keys(per).length ? `<ul class="list">${Object.entries(per).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<li><span class="grow">${esc(n)}</span><b class="n">${c}</b></li>`).join("")}</ul>` : `<p class="muted">None yet.</p>`}
+      <p class="muted small">Voided sales are left out of every total.</p></div></div></div>`;
+  $("#main").onclick = async e => { const b = e.target.closest("[data-void]"); if (b && confirmTap(b, "Tap again to void")) { for (const id of b.dataset.void.split(",")) await api("POST", `sales/${id}/void`, {}); salesView(); } };
 }
 
 // ---------- Owner: employees ----------
@@ -444,10 +547,10 @@ async function settingsView() {
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
         <div><label for="pr">Reason</label><select id="pr"><option>Absent</option><option>Violation</option></select></div><button class="btn">Add</button></form>
       ${recentPen.length ? `<ul class="list">${recentPen.map(p => `<li><div class="grow"><b>${esc(p.therapist)}</b><br><span class="muted">${p.day} · ${esc(p.reason)}</span></div><span class="n">${peso(p.amount)}</span><button class="btn danger small" data-pen="${p.id}">Remove</button></li>`).join("")}</ul>` : ""}</div>
-    <div class="card"><h2>Services and prices</h2>
+    <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again.</p>
       ${services.length ? "" : `<button class="btn ghost" id="menu">Load the menu from the website</button>`}
-      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th>On sale</th></tr></thead><tbody>
-      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
+      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th>On sale</th></tr></thead><tbody>
+      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
       </tbody></table></div>
       <form class="row" id="addsvc" style="margin-top:12px"><div><label for="sn">New service</label><input id="sn" required maxlength="80"></div><div><label for="sp">Price</label><input id="sp" type="number" min="0" required></div><div><label for="sg">Group</label><input id="sg" maxlength="40" placeholder="One hour"></div><button class="btn">Add</button></form></div>
     <div class="card"><h2>Gift certificates</h2><p class="muted n">${gifts.filter(g => g.status === "active").length} active · ${gifts.filter(g => g.status === "used").length} used</p>
