@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -149,6 +150,7 @@ public class SettingsActivity extends Activity {
             Prefs.log(this, "PIN changed");
             curPin.setText("");
             newPin.setText("");
+            hideKeyboard();
             toast(R.string.pin_changed);
             refresh();
         }
@@ -238,6 +240,13 @@ public class SettingsActivity extends Activity {
         } catch (Exception e) {
             return "?";
         }
+    }
+
+    private void hideKeyboard() {
+        View f = getCurrentFocus();
+        if (f == null) return;
+        f.clearFocus();
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(f.getWindowToken(), 0);
     }
 
     private void toast(int text) {

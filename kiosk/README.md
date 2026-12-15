@@ -4,7 +4,7 @@ A small Android app that turns the shop's Samsung tablet into a POS-only device.
 
 - **Splash** in Horizons Blue while the POS loads, and "No internet, retrying…" when Wi-Fi is down (it retries every 5 seconds).
 - **POS, locked**: no status bar, Home, Back or notifications. Links to other websites do nothing.
-- **Owner PIN**: tap the top-left corner (over the BodyWorks logo) 5 times. 5 wrong PINs lock the keypad for 1 minute.
+- **Owner PIN**: tap the top-left corner of the screen 5 times, quickly. 5 wrong PINs lock the keypad for 1 minute.
 - **Settings**: POS address, change PIN, keep screen on, start on boot, lock to this app, lock status, Exit kiosk, Reload POS. The **Security** tab shows recent PIN attempts and can remove device owner. **Wi-Fi** shows the connection and opens Android's Wi-Fi list. **About** shows the version, the tablet and the USB steps. Settings close by themselves after 2 minutes untouched.
 
 ## Getting the APK

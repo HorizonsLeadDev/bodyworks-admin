@@ -79,7 +79,7 @@
             android:textSize="13sp" />
     </FrameLayout>
 
-    <!-- Invisible: 5 taps here ask for the owner PIN. Sits over the POS logo, away from Sign out. -->
+    <!-- Invisible: 5 taps here ask for the owner PIN. Top-left, away from Sign out. -->
     <View
         android:id="@+id/corner"
         android:layout_width="72dp"

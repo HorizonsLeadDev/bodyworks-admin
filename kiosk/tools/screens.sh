@@ -26,7 +26,7 @@ adb shell dpm set-device-owner $PKG/.KioskAdmin
 # First run opens settings to set the PIN
 adb shell am start -n $PKG/.MainActivity
 shot 1-first-run 8
-tap_id newPin; adb shell input text 1234; adb shell input keyevent 111
+tap_id newPin; adb shell input text 1234
 tap_id changePin
 shot 2-pin-set 2
 tap_id save
