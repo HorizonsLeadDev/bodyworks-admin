@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -33,6 +34,7 @@ final class Kiosk {
 
     /** As device owner: allow lock task for this app only, hide Home/Recents/notifications, skip the lock screen. */
     static void apply(Context c) {
+        setHome(c, Prefs.flag(c, Prefs.BOOT));
         if (!isOwner(c)) return;
         DevicePolicyManager d = dpm(c);
         ComponentName a = admin(c);
@@ -40,11 +42,17 @@ final class Kiosk {
         // Only the power menu stays, so staff can still restart the tablet.
         d.setLockTaskFeatures(a, DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
         d.setKeyguardDisabled(a, true);
-        setHome(c, Prefs.flag(c, Prefs.BOOT));
     }
 
-    /** Start on boot = this app is the Home app, so the tablet opens it when it turns on. */
+    /**
+     * Start on boot = this app is the Home app, so the tablet opens it when it turns on.
+     * Off (or after Exit kiosk) the Home entry is switched off, so Home goes back to the Samsung launcher.
+     */
     static void setHome(Context c, boolean on) {
+        ComponentName home = new ComponentName(c, c.getPackageName() + ".Home");
+        c.getPackageManager().setComponentEnabledSetting(home,
+                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP);
         if (!isOwner(c)) return;
         DevicePolicyManager d = dpm(c);
         d.clearPackagePersistentPreferredActivities(admin(c), c.getPackageName());
@@ -52,7 +60,7 @@ final class Kiosk {
             IntentFilter f = new IntentFilter(Intent.ACTION_MAIN);
             f.addCategory(Intent.CATEGORY_HOME);
             f.addCategory(Intent.CATEGORY_DEFAULT);
-            d.addPersistentPreferredActivity(admin(c), f, new ComponentName(c, MainActivity.class));
+            d.addPersistentPreferredActivity(admin(c), f, home);
         }
     }
 
@@ -70,6 +78,7 @@ final class Kiosk {
     static void exit(Activity a) {
         setHome(a, false);
         unlock(a);
+        a.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         a.finishAffinity();
     }
 

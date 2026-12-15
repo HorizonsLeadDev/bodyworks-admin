@@ -46,18 +46,30 @@ tap_id navSecurity; shot 7-security 2
 tap_id navWifi; shot 8-wifi 2
 tap_id navAbout; shot 9-about 2
 
+# Exit kiosk: the tablet must be unlocked and Home must go to the normal launcher
+tap_id navKiosk; sleep 1; tap_id exit
+sleep 3
+adb shell input keyevent KEYCODE_HOME
+shot 10-after-exit 2
+echo "AFTER EXIT:"; adb shell dumpsys activity activities | grep mLockTaskModeState; adb shell dumpsys window | grep mCurrentFocus
+
+# Opening the app again locks it again
+adb shell am start -n $PKG/.MainActivity
+sleep 8
+echo "REOPENED:"; adb shell dumpsys activity activities | grep mLockTaskModeState
+
 # Home key must not leave the POS
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb shell input keyevent KEYCODE_HOME
-shot 10-after-home 2
+shot 11-after-home 2
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
 
 # Reboot: should open straight into the POS
 adb reboot
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
-shot 11-after-reboot 25
+shot 12-after-reboot 25
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60

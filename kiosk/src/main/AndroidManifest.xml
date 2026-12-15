@@ -11,7 +11,6 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/Kiosk">
 
-        <!-- Also a Home screen: as device owner the app makes itself the Home app, so the tablet boots into it. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -23,12 +22,21 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- The Home screen entry. Switched on and off by Start on boot and Exit kiosk (Kiosk.setHome), so that
+             after Exit kiosk the Home key goes to the Samsung launcher instead of reopening the POS. -->
+        <activity-alias
+            android:name=".Home"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity
             android:name=".SettingsActivity"
