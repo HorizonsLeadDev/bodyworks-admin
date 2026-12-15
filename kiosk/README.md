@@ -10,6 +10,8 @@ A small Android app that turns the shop's Samsung tablet into a POS-only device.
 ## Getting the APK
 Every push that changes `kiosk/` builds the APK on GitHub: **Actions > Kiosk APK > the latest run > Artifacts > horizons-kiosk-apk** (a zip with `horizons-kiosk.apk` inside). You can also start a build with **Run workflow**.
 
+Each build also tries the APK on a tablet emulator (first run, PIN, every settings tab, Home key, reboot) and saves screenshots under **Artifacts > kiosk-screens**. The script is `tools/screens.sh`.
+
 ### Signing key (do this once, before setting up the shop tablet)
 Android only installs an update when it's signed with the same key as the first install. Without a key, each build uses a throwaway key, so an update would mean resetting the tablet. Add the two repository secrets under **Settings > Secrets and variables > Actions**:
 - `KIOSK_KEYSTORE_B64`: the keystore file in base64
