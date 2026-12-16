@@ -32,6 +32,11 @@ final class Kiosk {
         return c.getSystemService(ActivityManager.class).getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
     }
 
+    /** Pinned by the user (the weak lock), not locked by device owner. */
+    static boolean pinnedOnly(Context c) {
+        return c.getSystemService(ActivityManager.class).getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_PINNED;
+    }
+
     /** As device owner: allow lock task for this app only, hide Home/Recents/notifications, skip the lock screen. */
     static void apply(Context c) {
         setHome(c, Prefs.flag(c, Prefs.BOOT));

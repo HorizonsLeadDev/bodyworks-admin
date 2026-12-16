@@ -20,16 +20,36 @@ PY
   adb shell input tap "$x" "$y"
 }
 
-adb install -r horizons-kiosk.apk
-adb shell dpm set-device-owner $PKG/.KioskAdmin
+tap_text() {
+  adb shell uiautomator dump /sdcard/u.xml > /dev/null
+  adb pull /sdcard/u.xml /tmp/u.xml > /dev/null
+  read -r x y < <(python3 - "$1" <<'PY'
+import re, sys
+s = open('/tmp/u.xml').read()
+m = re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(sys.argv[1]), s)
+print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else print(0, 0)
+PY
+)
+  echo "tap '$1' at $x $y"
+  [ "$x" != 0 ] && adb shell input tap "$x" "$y"
+}
 
-# First run opens settings to set the PIN
+adb install -r horizons-kiosk.apk
+
+# First run without device owner: Android pins the app (the weak lock)
 adb shell am start -n $PKG/.MainActivity
-shot 1-first-run 8
+sleep 8
+tap_text "Got it"; sleep 1; tap_text "Got it"
+echo "BEFORE OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
+# Device owner set while the app runs: it must switch to the strong lock without a restart
+adb shell dpm set-device-owner $PKG/.KioskAdmin
+shot 1-first-run 3
 tap_id newPin; adb shell input text 1234
 tap_id changePin
 shot 2-pin-set 2
 tap_id save
+sleep 3
+echo "AFTER OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
 
 # Splash, then the POS
 shot 3-pos 12

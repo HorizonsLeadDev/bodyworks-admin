@@ -126,8 +126,14 @@ public class MainActivity extends Activity {
             Kiosk.unlock(this);
             return;
         }
+        boolean owner = Kiosk.isOwner(this);
+        if (owner && Kiosk.pinnedOnly(this)) {
+            // Device owner was set while the app was only pinned: switch to the strong lock now
+            Kiosk.apply(this);
+            Kiosk.unlock(this);
+        }
         if (Kiosk.locked(this)) return;
-        if (Kiosk.isOwner(this) || !askedToPin) {
+        if (owner || !askedToPin) {
             askedToPin = true;
             try {
                 startLockTask();
