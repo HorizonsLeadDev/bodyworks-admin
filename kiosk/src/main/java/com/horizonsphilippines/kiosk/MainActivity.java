@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -18,7 +20,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
 
-/** Splash, then the POS full screen and locked. Five taps on the top-left corner ask for the owner PIN. */
+/**
+ * Splash, then the POS full screen and locked. Five quick taps on the top-left corner, or holding it for
+ * 3 seconds, ask for the owner PIN.
+ */
 public class MainActivity extends Activity {
     static boolean reload; // set by Settings > Reload POS
 
@@ -31,8 +36,10 @@ public class MainActivity extends Activity {
     private TextView status;
     private String loadedUrl;
     private boolean failed;
+    private final Runnable longPress = this::askPin;
     private int taps;
-    private long firstTap;
+    private long lastTap;
+    private PinDialog pin;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -73,7 +80,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        findViewById(R.id.corner).setOnClickListener(v -> cornerTap());
+        findViewById(R.id.corner).setOnTouchListener(this::cornerTouch);
         if (!Prefs.hasPin(this)) startActivity(new Intent(this, SettingsActivity.class)); // first run: set the PIN
     }
 
@@ -155,15 +162,26 @@ public class MainActivity extends Activity {
         return "https".equals(u.getScheme()) && host != null && host.equalsIgnoreCase(u.getHost());
     }
 
-    private void cornerTap() {
-        long now = SystemClock.uptimeMillis();
-        if (now - firstTap > 3000) {
-            taps = 0;
-            firstTap = now;
+    // Counts touch-downs, not clicks, so fast taps all count. Taps may be up to 1.5 s apart.
+    private boolean cornerTouch(View v, MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastTap > 1500) taps = 0;
+            lastTap = now;
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            handler.postDelayed(longPress, 3000);
+            if (++taps >= 5) askPin();
+        } else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            handler.removeCallbacks(longPress);
         }
-        if (++taps >= 5) {
-            taps = 0;
-            new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class))).show();
-        }
+        return true;
+    }
+
+    private void askPin() {
+        taps = 0;
+        handler.removeCallbacks(longPress);
+        if (pin != null && pin.isShowing()) return;
+        pin = new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        pin.show();
     }
 }
