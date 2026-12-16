@@ -10,6 +10,7 @@ const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out
 // Line icons (24px grid, drawn in the text colour) instead of emoji, so they match the brand
 const ICONS = {
   today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  pay: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v6M18 9v6"/>',
   expense: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3"/>',
   staff: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/>',
   reports: '<path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/>',
@@ -67,7 +68,7 @@ async function start() {
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
@@ -81,7 +82,7 @@ function show(t) {
   $("#main").onclick = $("#main").onchange = null;
   $("#main").classList.toggle("wide", t === "today");
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView, sales: salesView })[t]();
+  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView, sales: salesView })[t]();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
 addEventListener("unhandledrejection", e => {
@@ -120,7 +121,6 @@ async function todayView(quiet) {
   // Everyone is paid on Sunday for the week Monday to Sunday
   const addDays = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
   const mon = addDays(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addDays(mon, 6), payday = d === sun;
-  const short = x => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
   const [t, yd, mo, wk, p] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${y}&to=${y}`), api("GET", `report?from=${m}-01&to=${lastDay(m)}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos")]);
   const sum = r => { const live = r.sales.filter(s => !s.void), hist = r.history, add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
     const sales = add(live, "price") + add(hist, "sales"), people = live.length + add(hist, "clients"), spent = add(r.expenses, "amount");
@@ -133,7 +133,7 @@ async function todayView(quiet) {
 
   // Right now: massages started and not paid yet. Past their time, they are finished and waiting to pay.
   const now = Date.now(), busyNames = new Set(), live = p.open.flatMap(o => o.items.map(it => { busyNames.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, o, end, done: now >= end }; }));
-  const free = p.therapists.map(x => x.name).filter(n => !busyNames.has(n));
+  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busyNames.has(n) && (!inToday || inToday.includes(n)));
   const rightNow = live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "With customer"}</span></li>`).join("")
     + (free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : "");
 
@@ -164,10 +164,8 @@ async function todayView(quiet) {
       ${openRows || saleRows ? `<div class="hd"><div>Time</div><div>Service</div><div>Therapist</div><div>Discount</div><div class="pr">Price</div></div>${openRows}${saleRows}
       <div class="foot"><span>${cust} ${cust === 1 ? "customer" : "customers"} paid${!dayPick && live.length ? ` · ${live.length} still in the shop` : ""}</span><span class="n">${peso(rs.sales)}</span></div>
       <div class="foot sub">${["cash", "gcash", "card", "gift"].filter(k => k !== "gift" || rs.by(k)).map(k => `<span>${PAY[k]} <span class="n">${peso(rs.by(k))}</span></span>`).join("")}</div>` : `<p class="muted">No sales ${dayPick ? "yesterday" : "yet today"}.</p>`}</section>
-    <button class="btn huge" id="addexp">＋ Add an expense</button>
-    <section class="card"><h2>${payday ? "Pay day today" : "Therapists' pay this week"}</h2><p class="muted">${short(mon)} to ${short(sun)}${payday ? "" : " · paid on Sunday"}</p>
-      ${wk.pay.length ? `<ul class="list">${wk.pay.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${p.clients} ${p.clients === 1 ? "customer" : "customers"}${p.allowance ? ` · includes ${peso(p.allowance)} allowance` : ""}${p.penalties ? ` · minus ${peso(p.penalties)} penalty` : ""}</span></div><b class="n">${peso(p.total)}</b></li>`).join("")}</ul>` : `<p class="muted">No customers yet this week.</p>`}${wk.pay.length > 1 ? `<dl class="sums"><div class="total"><dt>Total</dt><dd class="n">${peso(wk.pay.reduce((a, p) => a + p.total, 0))}</dd></div></dl>` : ""}
-    </section>
+    <div class="split"><button class="btn huge" id="addexp">＋ Add an expense</button>
+    <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>
     <div class="split">
     <section class="card"><h2>${new Date(d + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" })} so far</h2>
       <dl class="sums">
@@ -179,7 +177,7 @@ async function todayView(quiet) {
       </dl></section>
     <section class="card"><h2>Where the money went this month</h2>${cats.length ? cats.map(([c, v], i) => `<div class="meter ${i ? "" : "best"}"><span>${esc(c)}</span><i style="--w:${Math.round(v / top * 100)}%"></i><b class="n">${peso(v)}</b></div>`).join("") : `<p class="muted">No expenses yet this month.</p>`}</section>
     </div>`;
-  $("#addexp").onclick = () => show("expense");
+  $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
   $("#main").onclick = e => { const x = e.target.closest("[data-dp]"); if (x) { dayPick = +x.dataset.dp; todayView(true); } };
 }
 
@@ -401,12 +399,54 @@ async function salesView() {
   $("#main").onclick = async e => { const b = e.target.closest("[data-void]"); if (b && confirmTap(b, "Tap again to void")) { for (const id of b.dataset.void.split(",")) await api("POST", `sales/${id}/void`, {}); salesView(); } };
 }
 
+// ---------- Owner: Payday ----------
+// Every therapist is paid on Sunday for Monday to Sunday. One card each with the pay slip, and Mark as paid once the money is handed over.
+let payWeek = 0; // 0 = this week, 1 = last week
+async function payView() {
+  const monOf = x => addD(x, -((new Date(x + "T12:00:00Z").getUTCDay() + 6) % 7));
+  const mon = monOf(addD(bizDay(), -7 * payWeek)), sun = addD(mon, 6), short = x => fmt(x, { month: "short", day: "numeric" });
+  $("#main").innerHTML = `<p class="muted">Loading…</p>`;
+  const [r, paid] = await Promise.all([api("GET", `report?from=${mon}&to=${sun}`), api("GET", "payouts")]);
+  const done = Object.fromEntries(paid.filter(x => x.week === mon).map(x => [x.name, x]));
+  const total = r.pay.reduce((a, p) => a + p.total, 0), nPaid = r.pay.filter(p => done[p.name]).length;
+  // Pay slip: each day's customers and commission, plus the allowance on days in
+  const slip = p => { const ds = {}; for (const s of r.sales) if (!s.void && s.therapist === p.name) { const d = ds[s.day] ||= { n: 0, v: 0, c: 0 }; d.n++; d.v += s.price; d.c += s.commission || 0; }
+    for (const a of r.attendance) if ((a.names || []).includes(p.name)) ds[a.day] ||= { n: 0, v: 0, c: 0 };
+    return table(["Day", "Customers", "Sales", "Commission"], Object.keys(ds).sort().map(k => [fmt(k, { weekday: "short", month: "short", day: "numeric" }), ds[k].n, peso(ds[k].v), peso(ds[k].c)])); };
+  $("#main").innerHTML = `
+    <h2 class="ask">Payday · Sunday, ${fmt(sun, { month: "long", day: "numeric" })}</h2>
+    <div class="seg" role="group" aria-label="Week"><button type="button" data-w="0" aria-pressed="${!payWeek}">This week</button><button type="button" data-w="1" aria-pressed="${!!payWeek}">Last week</button></div>
+    <p class="muted">${short(mon)} to ${short(sun)}. Tap Mark as paid after handing over the money.</p>
+    ${r.pay.length ? r.pay.map(p => { const x = done[p.name]; return `<section class="card payc ${x ? "paid" : ""}" data-name="${esc(p.name)}">
+      <div class="emp-head"><b>${esc(p.name)}</b>${x ? `<span class="st g">✓ Paid ${fmt(x.at.slice(0, 10), { month: "short", day: "numeric" })}</span>` : `<span class="badge ${p.role}">${p.role === "out" ? "Stay-out" : "Stay-in"}</span>`}</div>
+      <dl class="sums">
+        <div><dt>${p.clients} ${p.clients === 1 ? "customer" : "customers"} · ${peso(p.sales)} sales</dt><dd class="n">${peso(p.commission)}</dd></div>
+        ${p.allowance ? `<div><dt>Allowance · ${p.days} ${p.days === 1 ? "day" : "days"} in</dt><dd class="n">${peso(p.allowance)}</dd></div>` : ""}
+        ${p.penalties ? `<div><dt>Penalty</dt><dd class="n neg">− ${peso(p.penalties)}</dd></div>` : ""}
+        <div class="total"><dt>To pay</dt><dd class="n">${peso(p.total)}</dd></div>
+        ${x && x.amount !== p.total ? `<div><dt>Paid ${peso(x.amount)}. Pay changed since then</dt><dd class="n neg">${p.total > x.amount ? "+ " : "− "}${peso(Math.abs(p.total - x.amount))}</dd></div>` : ""}</dl>
+      <details><summary>Show pay slip</summary>${slip(p)}</details>
+      ${x ? `<button class="btn ghost wide" data-undo="${esc(x.id)}">Not paid yet</button>` : `<button class="btn huge" data-paid>Mark as paid · ${peso(p.total)}</button>`}</section>`; }).join("")
+      + `<div class="card total-card"><b>Total this week</b><span><span class="st ${nPaid === r.pay.length ? "g" : "w"}">${nPaid} of ${r.pay.length} paid</span> <b class="n">${peso(total)}</b></span></div>`
+      : `<p class="muted">No customers this week yet.</p>`}`;
+  $("#main").onclick = async e => {
+    const w = e.target.closest("[data-w]"); if (w) { payWeek = +w.dataset.w; return payView(); }
+    const b = e.target.closest("button"), card = b?.closest("[data-name]"); if (!card) return;
+    const p = r.pay.find(x => x.name === card.dataset.name);
+    if ("paid" in b.dataset && confirmTap(b, `Tap again: paid ${peso(p.total)} to ${p.name}`)) { await api("PUT", `payouts/${mon}-${slug(p.name)}`, { week: mon, day: sun, name: p.name, amount: p.total, at: new Date().toISOString() }); payView(); }
+    if (b.dataset.undo && confirmTap(b, "Tap again to undo")) { await api("DELETE", "payouts/" + b.dataset.undo); payView(); }
+  };
+}
+
 // ---------- Owner: employees ----------
 async function staffView() {
-  const all = await api("GET", "employees"), now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
+  const [all, att] = await Promise.all([api("GET", "employees"), api("GET", "attendance")]), day = bizDay(), here = att.find(a => a.id === day)?.names || []; now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
   const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   $("#main").innerHTML = `
     <h2 class="ask">Employees</h2>
+    <section class="card"><h2>Who's in today</h2><p class="muted">Tap each therapist who came in. Stay-out therapists get the ₱150 allowance for each day in.</p>
+      <div class="chk" role="group" aria-label="Who's in today">${now.filter(e => e.role === "in" || e.role === "out").map(e => `<button type="button" data-in="${esc(e.name)}" aria-pressed="${here.includes(e.name)}">${here.includes(e.name) ? "✓ " : ""}${esc(e.name)}</button>`).join("")}</div></section>
     ${now.length ? now.map(e => `<section class="card emp" data-id="${esc(e.id)}"><div class="emp-head"><b>${esc(e.name)}</b><span class="badge ${e.role}">${ROLE[e.role]?.[0] || e.role}</span></div>
       <details><summary>Change role or remove</summary>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger wide" data-rm>Remove ${esc(e.name)}</button></details></section>`).join("") : `<p class="muted">No employees yet.</p>`}
     <form class="card" id="adde"><h2>Add an employee</h2><label for="en">Name</label><input id="en" required maxlength="60" autocomplete="off">
@@ -415,6 +455,7 @@ async function staffView() {
   const save = e => api("PUT", "employees/" + e.id, e);
   $("#main").onclick = async ev => {
     const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.in) { const n = b.dataset.in, names = here.includes(n) ? here.filter(x => x !== n) : [...here, n]; await api("PUT", "attendance/" + day, { day, names }); return staffView(); }
     const card = b.closest("[data-id]"), emp = card && all.find(x => x.id === card.dataset.id);
     if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
     if (b.dataset.role && emp) { await save({ ...emp, role: b.dataset.role }); return staffView(); }
@@ -439,7 +480,7 @@ const yearBack = x => (+x.slice(0, 4) - 1) + x.slice(4).replace("02-29", "02-28"
 const fmt = (x, o) => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { timeZone: "UTC", ...o });
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-let rp = { by: "month", at: bizDay() };
+let rp = { by: "month", at: bizDay(), sub: "ov" };
 function span(by, at) {
   if (by === "week") { const f = addD(at, -((new Date(at + "T12:00:00Z").getUTCDay() + 6) % 7)); return [f, addD(f, 6)]; }
   if (by === "month") return [at.slice(0, 7) + "-01", lastDay(at.slice(0, 7))];
@@ -469,10 +510,12 @@ const change = (now, then, what) => then > 0 ? `<small class="${now >= then ? "u
 async function reportsView() {
   const [from, to] = span(rp.by, rp.at), now = bizDay(), isNow = to >= now;
   $("#main").innerHTML = `<div class="seg four" role="group" aria-label="Show">${[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]].map(([k, l]) => `<button type="button" data-by="${k}" aria-pressed="${rp.by === k}">${l}</button>`).join("")}</div>
-    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div id="dash"><p class="muted">Loading…</p></div>`;
+    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div class="subtabs" role="group" aria-label="Section">${[["ov", "Overview"], ["staff", "Staff"], ["svc", "Services"], ["money", "Money"]].map(([k, l]) => `<button type="button" data-sub="${k}" aria-pressed="${rp.sub === k}">${l}</button>`).join("")}</div><div id="dash" data-sub="${rp.sub}"><p class="muted">Loading…</p></div>`;
   $("#main").onclick = e => {
     const by = e.target.closest("[data-by]"), mv = e.target.closest("[data-m]");
-    if (by) { rp = { by: by.dataset.by, at: now }; reportsView(); }
+    const sb = e.target.closest("[data-sub]");
+    if (sb) { rp.sub = sb.dataset.sub; $("#dash").dataset.sub = rp.sub; document.querySelectorAll(".subtabs button").forEach(x => x.setAttribute("aria-pressed", x === sb)); }
+    if (by) { rp = { ...rp, by: by.dataset.by, at: now }; reportsView(); }
     if (mv) { const dir = +mv.dataset.m, [y, m] = rp.at.split("-").map(Number);
       rp.at = rp.by === "week" ? addD(rp.at, 7 * dir) : rp.by === "month" ? new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10) : `${y + dir}-01-01`; reportsView(); }
   };
@@ -487,7 +530,7 @@ async function reportsView() {
   let bars;
   // Each bar carries its details for the hover/tap box: sales, clients, per client, expenses, left over
   const info = (title, x) => ({ title, rows: [["Sales", peso(x.sales)], ["Clients", x.known === false || x.unknown ? "–" : x.clients], ["Per client", x.clients && !x.unknown && x.known !== false ? peso(x.sales / x.clients) : "–"],
-    ...(x.exp ? [["Expenses", peso(x.exp)], ["Left over", peso(x.sales - x.exp)]] : [])] });
+    ...(x.exp ? [["Expenses", peso(x.exp)], ["Profit", peso(x.sales - x.exp)]] : [])] });
   if (rp.by === "week" || rp.by === "month") {
     const n = rp.by === "week" ? 7 : +to.slice(8);
     bars = Array.from({ length: n }, (_, i) => { const k = addD(from, i), x = days[k] || { sales: 0, clients: 0, exp: 0 };
@@ -514,7 +557,7 @@ async function reportsView() {
     const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false, exp: 0, cs: 0, nocost: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; if (x.costs) { r.exp += x.exp; r.cs += x.sales; } else r.nocost = true; }
     for (const s of sales) if (y[s.day.slice(0, 4)]) y[s.day.slice(0, 4)].exp += s.commission || 0; // ponytail: commission only, the stay-out allowance is left out of the yearly table
     const ks = Object.keys(y).sort();
-    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
+    years = `<div class="card scroll" data-sec="ov"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Profit"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
   }
   $("#dash").innerHTML = `
     <div class="kpis">
@@ -524,24 +567,24 @@ async function reportsView() {
       <div class="kpi"><span>Per open day</span><b class="n">${t.open ? peso(t.sales / t.open) : "–"}</b></div>
       ${costs ? `<div class="kpi"><span>Expenses</span><b class="n">${peso(t.exp)}</b>${compare && before.exp ? change(t.exp, before.exp, what) : ""}</div>
       ${app ? `<div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>` : ""}
-      <div class="kpi"><span>Left over${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
+      <div class="kpi"><span>Profit${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
     </div>
-    <div class="card"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
+    <div class="card" data-sec="ov"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
     ${years}
-    <div class="split">
+    <div class="split" data-sec="ov">
       ${rp.by === "week" ? "" : `<div class="card"><h2>Best days of the week</h2><p class="muted">Average sales on an open day</p><ul class="meters">${WEEKDAYS.map((n, i) => meter(n, wkAvg[i], wkMax, wkAvg[i] ? peso(wkAvg[i]) : "–", wkAvg[i] === wkMax && wkMax > 0)).join("")}</ul></div>`}
       ${hrMax ? `<div class="card"><h2>Busiest hours</h2><p class="muted">Customers by the hour they paid</p><ul class="meters">${Object.keys(hrs).map(Number).sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)).map(h => meter(hour(h), hrs[h], hrMax, hrs[h], hrs[h] === hrMax)).join("")}</ul></div>` : ""}
     </div>
-    ${app ? `<div class="card scroll"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
+    ${app ? `<div class="card scroll" data-sec="staff"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
     <div class="split">
-      <div class="card scroll"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
-      <div class="card scroll"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
-      <div class="card scroll"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
-      <div class="card scroll"><h2>Senior and PWD discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
-      <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
-    </div>` : `<p class="muted">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
-    ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
-    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Left over." : ""} Voided sales are left out.</p>`;
+      <div class="card scroll" data-sec="svc"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll" data-sec="money"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
+      <div class="card scroll" data-sec="money"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll" data-sec="svc"><h2>Senior and PWD discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
+      <div class="card scroll" data-sec="svc"><h2>In house or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
+    </div>` : `<p class="muted" data-sec="staff svc">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
+    ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll" data-sec="money"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
+    <p class="muted" style="font-size:.9rem">Profit is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Profit." : ""} Voided sales are left out.</p>`;
 }
 // Bar chart. Hover (or tap on a phone) shows that bar's details in a box; each bar's hit area is its full column.
 function chart(items) {
