@@ -278,6 +278,24 @@ body.pos main{max-width:none;padding:0;margin:0;width:100%}
   .srows li{grid-template-columns:1fr auto;}.srows .t{grid-column:1/-1}
 }
 @media(max-width:520px){.ctabs{order:5;width:100%}.top{flex-wrap:wrap}}
+/* Owner Today: four cards on a wide screen, the sales list as a table that stacks on a phone */
+body.big main.wide{max-width:1240px}
+.top4{display:grid;gap:12px;margin-bottom:14px;align-items:start}
+.top4 .card{margin:0}
+@media(min-width:640px){.top4{grid-template-columns:1fr 1fr}}
+@media(min-width:1100px){.top4{grid-template-columns:1fr 1fr 1fr 1.35fr}}
+.big-card.pl span,.big-card.pl b{color:var(--good)}.big-card.pl.loss span,.big-card.pl.loss b{color:var(--bad)}
+.calc{margin-top:10px;font-size:.8em;color:var(--muted)}.calc div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.calc em{font-style:normal}
+.now .list li{padding:9px 0}.now .muted{font-size:.85em}
+.st{font-size:.75em;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap;background:#e3f3ea;color:var(--good)}.st.w{background:#f6ead9;color:#8a5a1f}.st.r{background:#fde8e6;color:var(--bad)}
+.slhead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:6px}.slhead h2{margin:0}.slhead .seg{margin:0;min-width:min(100%,420px)}.slhead .seg button{min-height:48px;font-size:.9rem}
+.sl .hd,.sl .it{display:grid;grid-template-columns:8em 1.3fr 1fr 1.3fr 9em;gap:12px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line)}
+.sl .hd{color:var(--muted);font-weight:600;font-size:.8em}.sl .pr{text-align:right}
+.sl .it small{display:block;color:var(--muted);font-size:.75em}.sl .it .tag{margin:0}
+.sl .ord{border-left:3px solid var(--twine);padding-left:8px}
+.sl .live{background:#fbfaf7}.sl .live .pr b{color:var(--muted)}.sl .void{opacity:.5}.sl .void b{text-decoration:line-through}
+.sl .foot{display:flex;justify-content:space-between;padding:12px 6px 0;font-weight:700}.sl .foot.sub{justify-content:flex-end;gap:18px;font-weight:400;color:var(--muted);padding-top:4px;font-size:.9em}
+@media(max-width:759px){.sl .hd{display:none}.sl .it{grid-template-columns:1fr auto;gap:2px 10px}.sl .it>:nth-child(1){grid-column:1/-1;color:var(--muted);font-size:.85em}.sl .it>:nth-child(5){grid-row:2;grid-column:2}.sl .it>:nth-child(4){grid-column:1/-1}.sl .it>.nd{display:none}.sl .foot.sub{flex-wrap:wrap;justify-content:flex-start}}
 </style>
 </head>
 <body>
