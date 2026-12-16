@@ -39,7 +39,7 @@ adb install -r horizons-kiosk.apk
 # First run without device owner: set the PIN; Android only pins the app (the weak lock)
 adb shell am start -n $PKG/.MainActivity
 sleep 8
-tap_text "Got it"; sleep 1; tap_text "Got it"
+shot 0-opened 0; tap_text "Got it"; sleep 1; tap_text "Got it"
 shot 1-first-run 1
 tap_id newPin; adb shell input text 1234
 tap_id changePin
@@ -51,7 +51,7 @@ echo "BEFORE OWNER:"; adb shell dumpsys activity activities | grep mLockTaskMode
 # Device owner set while the POS is open and pinned: it must switch to the strong lock without a restart
 adb shell dpm set-device-owner $PKG/.KioskAdmin
 sleep 5
-echo "AFTER OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
+shot 2b-after-owner 0; echo "AFTER OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
 
 # Splash, then the POS
 shot 3-pos 12

@@ -69,3 +69,6 @@ jobs:
         with:
           name: kiosk-screens
           path: shots/
+      - name: Screens in the log
+        if: always()
+        run: for f in shots/*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
