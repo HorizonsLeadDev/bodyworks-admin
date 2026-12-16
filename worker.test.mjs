@@ -134,6 +134,14 @@ assert.equal(await st("GET", "me", boss2), 401);
 // Changing the OWNER_PASSWORD secret signs out owner devices
 env.OWNER_PASSWORD = "changed-pass";
 assert.equal(await st("GET", "me", boss), 401);
+// API answers are never cached
+assert.equal((await raw("GET", "me", boss2)).headers.get("cache-control"), null); // signed out: plain 401
+{ const b = await signIn("changed-pass", "4.4.4.4"), r = await raw("GET", "me", b); assert.equal(r.headers.get("cache-control"), "no-store");
+  // Guesses spread over many addresses still hit a shared limit; signed-in devices keep working
+  for (let i = 0; i < 40; i++) await raw("POST", "login", null, { password: "spray" + i }, "9.9." + i + ".1");
+  assert.equal(await st("POST", "login", null, { password: "changed-pass" }, "5.5.5.5"), 429);
+  assert.equal(await st("GET", "me", b), 200); }
+assert.equal(await st("PUT", "cashier-password", null, { password: "short1" }), 401);
 console.log("all ok");
 // A missing secret says so instead of "wrong password"
 { const r = await worker.fetch(new Request("http://x/api/login", { method: "POST", body: JSON.stringify({ password: "x" }), headers: { "content-type": "application/json" } }), { DB }); if (r.status !== 503) throw new Error("missing secret should be 503, got " + r.status); console.log("missing secret ok"); }
