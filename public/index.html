@@ -278,14 +278,7 @@ body.pos main{max-width:none;padding:0;margin:0;width:100%}
   .srows li{grid-template-columns:1fr auto;}.srows .t{grid-column:1/-1}
 }
 @media(max-width:520px){.ctabs{order:5;width:100%}.top{flex-wrap:wrap}}
-/* Owner Today: four cards on a wide screen, the sales list as a table that stacks on a phone */
-body.big main.wide{max-width:1240px}
-.top4{display:grid;gap:12px;margin-bottom:14px;align-items:start}
-.top4 .card{margin:0}
-@media(min-width:640px){.top4{grid-template-columns:1fr 1fr}}
-@media(min-width:1100px){.top4{grid-template-columns:1fr 1fr 1fr 1.35fr}}
-.big-card.pl span,.big-card.pl b{color:var(--good)}.big-card.pl.loss span,.big-card.pl.loss b{color:var(--bad)}
-.calc{margin-top:10px;font-size:.8em;color:var(--muted)}.calc div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.calc em{font-style:normal}
+/* Owner Today: the sales list is a table that stacks on a phone */
 .now .list li{padding:9px 0}.now .muted{font-size:.85em}
 .st{font-size:.75em;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap;background:#e3f3ea;color:var(--good)}.st.w{background:#f6ead9;color:#8a5a1f}.st.r{background:#fde8e6;color:var(--bad)}
 .slhead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:6px}.slhead h2{margin:0}.slhead .seg{margin:0;min-width:min(100%,420px)}.slhead .seg button{min-height:48px;font-size:.9rem}
@@ -295,7 +288,7 @@ body.big main.wide{max-width:1240px}
 .sl .ord{border-left:3px solid var(--twine);padding-left:8px}
 .sl .live{background:#fbfaf7}.sl .live .pr b{color:var(--muted)}.sl .void{opacity:.5}.sl .void b{text-decoration:line-through}
 .sl .foot{display:flex;justify-content:space-between;padding:12px 6px 0;font-weight:700}.sl .foot.sub{justify-content:flex-end;gap:18px;font-weight:400;color:var(--muted);padding-top:4px;font-size:.9em}
-@media(max-width:759px){.sl .hd{display:none}.sl .it{grid-template-columns:1fr auto;gap:2px 10px}.sl .it>:nth-child(1){grid-column:1/-1;color:var(--muted);font-size:.85em}.sl .it>:nth-child(5){grid-row:2;grid-column:2}.sl .it>:nth-child(4){grid-column:1/-1}.sl .it>.nd{display:none}.sl .foot.sub{flex-wrap:wrap;justify-content:flex-start}}
+@media(max-width:759px){.sl .hd{display:none}.sl .it{grid-template-columns:1fr auto;gap:2px 10px}.sl .it>:nth-child(1){grid-column:1/-1;color:var(--muted);font-size:.85em}.sl .it>:nth-child(4){grid-row:2;grid-column:2}.sl .foot.sub{flex-wrap:wrap;justify-content:flex-start}}
 /* Reports sections, Payday cards, Who's in today */
 .subtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 16px;overflow-x:auto}
 .subtabs button{border:0;background:none;padding:12px 16px;font-weight:600;color:var(--muted);cursor:pointer;min-height:48px;font-size:1rem;white-space:nowrap}
@@ -307,11 +300,62 @@ body.big main.wide{max-width:1240px}
 .chk{display:flex;gap:10px;flex-wrap:wrap}
 .chk button{min-height:56px;padding:10px 18px;border:1.5px dashed var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:1rem;color:var(--muted);cursor:pointer}
 .chk button[aria-pressed=true]{border:1.5px solid var(--teal);background:var(--teal);color:#fff}
+.side{display:contents}
+/* Owner layout (Dec 2026 revision): a teal sidebar on a laptop, a bottom tab bar on a phone.
+   Section titles are sentence case; the one bold moment is the day's sum on Today. */
+body.owner{font-size:18px}
+body.owner main{max-width:1280px;padding:24px 20px 120px}
+body.owner .card h2{font:500 1.05rem Poppins,sans-serif;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 12px}
+body.owner .card h2::after{display:none}
+body.owner .card{border-radius:14px;border-color:#e6e8ec;padding:18px 20px}
+.pagehead{margin:0 0 18px}.pagehead h1{font:500 clamp(1.5rem,3vw,2rem)/1.15 Poppins,sans-serif;margin:0}.pagehead p{margin:4px 0 0;font-size:.85em}
+/* Today: the day's money written as a sum */
+.ledger{display:grid;gap:4px 18px;align-items:start;background:var(--panel);border:1px solid #e6e8ec;border-radius:14px;padding:20px 22px;margin-bottom:18px}
+.ledger .term span{display:block;font-weight:600;color:var(--muted);font-size:.85em}
+.ledger .term b{display:block;font:500 clamp(1.7rem,3.4vw,2.5rem)/1.15 Poppins,sans-serif;margin:2px 0}
+.ledger .term small{display:block;color:var(--muted);font-size:.72em;line-height:1.5}
+.ledger .op{font:500 2.2rem/1 Poppins,sans-serif;font-style:normal;color:var(--twine);align-self:start;padding-top:1.5rem}
+.ledger .res{background:#eef7f1;border-radius:10px;padding:10px 14px;margin:-6px -8px}
+.ledger .res span,.ledger .res b{color:var(--good)}
+.ledger.loss .res{background:#fdeeec}.ledger.loss .res span,.ledger.loss .res b{color:var(--bad)}
+@media(min-width:900px){.ledger{grid-template-columns:1.2fr auto 1fr auto 1fr auto 1.1fr}}
+@media(max-width:899px){.ledger{grid-template-columns:auto 1fr}.ledger .term{grid-column:2}.ledger .term:first-child{grid-column:1/-1}.ledger .op{grid-column:1;font-size:1.6rem;align-self:start;padding-top:.9rem}.ledger .res{margin:0}}
+.cols{display:grid;gap:18px;align-items:start}
+@media(min-width:1180px){.cols{grid-template-columns:minmax(0,1fr) 360px}}
+.side-col{display:flex;flex-direction:column;gap:12px}.side-col .card,.side-col .btn.huge{margin:0}
+.side-col .btn.huge{min-height:60px;font-size:1.05rem}
+.side-col .card{font-size:.92em}.side-col .sums div{padding:9px 0}.side-col .sums dd{font-size:1.05rem}.side-col .sums .total dd{font-size:1.3rem}
+.cols .sl{margin:0;font-size:.92em}
+.sl .hd,.sl .it{grid-template-columns:6.5em minmax(0,1.6fr) minmax(0,1fr) 8em}
+.sl .disc{margin-top:4px}.sl .disc .tag{margin:0 4px 0 0}
+.slhead .seg{min-width:min(100%,280px)}
+/* Payday: two columns of compact cards on a laptop */
+.paygrid{display:grid;gap:14px}@media(min-width:1000px){.paygrid{grid-template-columns:1fr 1fr}}
+.paygrid .payc{margin:0}.payc .sums div{padding:7px 0}.payc .sums dd{font-size:1.05rem}.payc .sums .total dd{font-size:1.4rem}
+@media(min-width:1000px){
+  body.owner{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--teal) 232px,var(--twine) 232px 236px,var(--bg) 236px)}
+  body.owner .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--teal);border-right:4px solid var(--twine)}
+  body.owner .top{position:static;flex-direction:column;align-items:flex-start;gap:10px;padding:26px 22px 18px;border:0}
+  body.owner .top .who{margin:0}
+  body.owner nav.tabs{position:static;flex:1;display:flex;flex-direction:column;gap:2px;padding:8px 12px 20px;background:none;border:0;overflow:visible}
+  body.owner nav.tabs button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;padding:8px 12px;border-radius:10px;color:#d9eeee;font-size:1rem}
+  body.owner nav.tabs button:hover{background:rgba(255,255,255,.08)}
+  body.owner nav.tabs button[aria-current=page]{background:#fff;color:var(--teal);box-shadow:none}
+  body.owner nav.tabs svg.i{width:24px;height:24px}
+  body.owner nav.tabs [data-tab=reports]{margin-top:auto}
+  body.owner main{margin:0;width:100%;padding:32px 36px 80px}
+}
+@media(max-width:999px){
+  body.owner nav.tabs{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:6;border-top:1px solid var(--line);border-bottom:0;padding:4px 2px max(4px,env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(48,62,97,.06)}
+  body.owner nav.tabs button{min-height:58px;font-size:.72rem}
+  body.owner nav.tabs button[aria-current=page]{box-shadow:inset 0 3px 0 var(--teal)}
+}
+body.owner svg.chart{display:block;width:100%;max-height:300px}
 </style>
 </head>
 <body>
-<header class="top"><h1><img src="/img/logo-white.png" alt="BodyWorks Massage" width="111" height="37"></h1><span class="who" id="who"></span></header>
-<nav class="tabs" id="tabs" hidden aria-label="Sections"></nav>
+<aside class="side"><header class="top"><h1><img src="/img/logo-white.png" alt="BodyWorks Massage" width="111" height="37"></h1><span class="who" id="who"></span></header>
+<nav class="tabs" id="tabs" hidden aria-label="Sections"></nav></aside>
 <main id="main"><p class="muted">Loading…</p></main>
 <div class="done" id="done" role="status" aria-live="polite" hidden><div><span class="c" aria-hidden="true">✓</span><h2 id="donet"></h2><p id="doned"></p></div></div>
 <div class="oops" id="oops" role="alert" hidden><p>Something didn't load. Check the internet, then try again.</p><button class="btn" onclick="location.reload()">Try again</button></div>
