@@ -129,7 +129,12 @@ public class MainActivity extends Activity {
         boolean owner = Kiosk.isOwner(this);
         if (owner) {
             Kiosk.apply(this); // device owner may have been set after the app started
-            if (Kiosk.pinnedOnly(this)) Kiosk.unlock(this); // swap the weak pin for the strong lock
+            if (Kiosk.pinnedOnly(this)) {
+                // Swap the weak pin for the strong lock. Unpinning finishes asynchronously, so lock again a moment later.
+                Kiosk.unlock(this);
+                handler.postDelayed(this::lockIfWanted, 1000);
+                return;
+            }
         }
         if (Kiosk.locked(this)) return;
         if (owner || !askedToPin) {

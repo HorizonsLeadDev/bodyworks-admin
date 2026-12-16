@@ -43,7 +43,7 @@ adb shell am start -n $PKG/.MainActivity
 sleep 8
 shot 0-opened 0; tap_text "Got it"
 shot 1-first-run 1
-tap_id newPin; adb shell input text 1234
+tap_id newPin; sleep 1; adb shell input text 1234
 tap_id changePin
 shot 2-pin-set 2
 tap_id save
