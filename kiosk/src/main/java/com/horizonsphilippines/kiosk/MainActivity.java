@@ -81,7 +81,6 @@ public class MainActivity extends Activity {
         });
 
         findViewById(R.id.corner).setOnTouchListener(this::cornerTouch);
-        if (!Prefs.hasPin(this)) startActivity(new Intent(this, SettingsActivity.class)); // first run: set the PIN
     }
 
     @Override
@@ -95,6 +94,7 @@ public class MainActivity extends Activity {
             load();
         }
         lockIfWanted();
+        if (!Prefs.hasPin(this)) startActivity(new Intent(this, SettingsActivity.class)); // first run: set the PIN
     }
 
     @Override
@@ -126,8 +126,18 @@ public class MainActivity extends Activity {
             Kiosk.unlock(this);
             return;
         }
+        boolean owner = Kiosk.isOwner(this);
+        if (owner) {
+            Kiosk.apply(this); // device owner may have been set after the app started
+            if (Kiosk.pinnedOnly(this)) {
+                // Swap the weak pin for the strong lock. Unpinning finishes asynchronously, so lock again a moment later.
+                Kiosk.unlock(this);
+                handler.postDelayed(this::lockIfWanted, 1000);
+                return;
+            }
+        }
         if (Kiosk.locked(this)) return;
-        if (Kiosk.isOwner(this) || !askedToPin) {
+        if (owner || !askedToPin) {
             askedToPin = true;
             try {
                 startLockTask();
