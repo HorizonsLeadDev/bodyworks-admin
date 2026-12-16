@@ -97,7 +97,7 @@ svg.chart line{stroke:var(--line)}
 body.big{font-size:20px}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:73px}
-body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
+body.big nav.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
 body.big nav.tabs button{font-size:clamp(.72rem,3.2vw,.95rem);min-height:64px;padding:6px 2px}
 body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
@@ -296,6 +296,17 @@ body.big main.wide{max-width:1240px}
 .sl .live{background:#fbfaf7}.sl .live .pr b{color:var(--muted)}.sl .void{opacity:.5}.sl .void b{text-decoration:line-through}
 .sl .foot{display:flex;justify-content:space-between;padding:12px 6px 0;font-weight:700}.sl .foot.sub{justify-content:flex-end;gap:18px;font-weight:400;color:var(--muted);padding-top:4px;font-size:.9em}
 @media(max-width:759px){.sl .hd{display:none}.sl .it{grid-template-columns:1fr auto;gap:2px 10px}.sl .it>:nth-child(1){grid-column:1/-1;color:var(--muted);font-size:.85em}.sl .it>:nth-child(5){grid-row:2;grid-column:2}.sl .it>:nth-child(4){grid-column:1/-1}.sl .it>.nd{display:none}.sl .foot.sub{flex-wrap:wrap;justify-content:flex-start}}
+/* Reports sections, Payday cards, Who's in today */
+.subtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 16px;overflow-x:auto}
+.subtabs button{border:0;background:none;padding:12px 16px;font-weight:600;color:var(--muted);cursor:pointer;min-height:48px;font-size:1rem;white-space:nowrap}
+.subtabs button[aria-pressed=true]{color:var(--teal);box-shadow:inset 0 -3px 0 var(--teal)}
+#dash:not([data-sub=ov]) [data-sec~=ov],#dash:not([data-sub=staff]) [data-sec~=staff],#dash:not([data-sub=svc]) [data-sec~=svc],#dash:not([data-sub=money]) [data-sec~=money]{display:none}
+.payc .sums{margin:8px 0}.payc details{margin:6px 0 12px}.payc summary{cursor:pointer;color:var(--teal);font-weight:600;min-height:44px;display:flex;align-items:center}
+.payc.paid{background:#f3faf6;border-color:#bfe0cc}
+.total-card{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.total-card .n{font:500 1.6rem Poppins,sans-serif;margin-left:10px}
+.chk{display:flex;gap:10px;flex-wrap:wrap}
+.chk button{min-height:56px;padding:10px 18px;border:1.5px dashed var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:1rem;color:var(--muted);cursor:pointer}
+.chk button[aria-pressed=true]{border:1.5px solid var(--teal);background:var(--teal);color:#fff}
 </style>
 </head>
 <body>

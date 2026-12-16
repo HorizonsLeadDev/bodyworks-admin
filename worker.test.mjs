@@ -22,6 +22,10 @@ const p = pay([
   { day: "d1", therapist: "Bea", price: 500, commission: 200 }, { day: "d1", therapist: "Bea", price: 500, commission: 200, void: true },
 ], [{ therapist: "Bea", amount: 150 }], [{ name: "Ana", role: "out" }, { name: "Bea", role: "in" }]);
 assert.deepEqual(p.map(r => [r.name, r.clients, r.commission, r.allowance, r.penalties, r.total]), [["Ana", 3, 950, 300, 0, 1250], ["Bea", 1, 200, 0, 150, 50]]);
+// Marked in with no customer still earns the stay-out allowance; d1 is not counted twice
+const pa = pay([{ day: "d1", therapist: "Ana", price: 500, commission: 150 }], [], [{ name: "Ana", role: "out", active: true }, { name: "Cy", role: "out" }],
+  [{ day: "d1", names: ["Ana"] }, { day: "d3", names: ["Ana", "Cy"] }]);
+assert.deepEqual(pa.map(r => [r.name, r.days, r.allowance, r.total]), [["Ana", 2, 300, 450], ["Cy", 1, 150, 150]]);
 
 // Business day rolls at 6 AM Manila: 1:30 AM on the 14th still counts as the 13th
 assert.equal(businessDay(Date.parse("2026-12-13T17:30:00Z")), "2026-12-13");
@@ -101,8 +105,12 @@ assert.ok(today.every(s => !("commission" in s)));
 
 const day = businessDay(), report = await get(`report?from=${day}&to=${day}`, boss);
 assert.deepEqual(report.sales.filter(s => !s.void).map(s => [s.price, s.commission, s.where]).sort(), [[500, 150, "shop"], [500, 150, "shop"], [500, 200, "shop"], [500, 200, "shop"], [500, 250, "outbound"]]);
-assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", clients: 3, sales: 1500, commission: 550, allowance: 150, penalties: 0, total: 700 });
+assert.deepEqual(report.pay.find(r => r.name === "Ana"), { name: "Ana", role: "out", days: 1, clients: 3, sales: 1500, commission: 550, allowance: 150, penalties: 0, total: 700 });
 assert.equal((await get("gifts", boss))[0].status, "used");
+// Marking someone in on a day with no customer pays the stay-out allowance; only the owner can
+assert.equal(await st("PUT", "attendance/" + day, cash, { day, names: ["Ana"] }), 403);
+assert.equal(await st("PUT", "attendance/2026-01-05", boss, { day: "2026-01-05", names: ["Ana"] }), 204);
+assert.equal((await get("report?from=2026-01-05&to=2026-01-05", boss)).pay[0].allowance, 150);
 
 // Void frees the gift certificate; the cashier can't void another day's sale
 assert.equal(await st("POST", `sales/${s3}/void`, cash, {}), 204);
