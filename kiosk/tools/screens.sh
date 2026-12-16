@@ -41,14 +41,15 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 # First run without device owner: set the PIN; Android only pins the app (the weak lock)
 adb shell am start -n $PKG/.MainActivity
 sleep 8
-shot 0-opened 0; tap_text "Got it"
+shot 0-opened 0
+# The "App is pinned" dialog is a system window the screen reader misses, so tap its GOT IT button by position (pixel_tablet)
+adb shell input tap 1510 1526; sleep 1
 shot 1-first-run 1
 tap_id newPin; sleep 1; adb shell input text 1234
 tap_id changePin
 shot 2-pin-set 2
 tap_id save
 sleep 3
-tap_text "Got it"
 echo "BEFORE OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
 # Device owner set while the POS is open and pinned: it must switch to the strong lock without a restart
 adb shell dpm set-device-owner $PKG/.KioskAdmin
