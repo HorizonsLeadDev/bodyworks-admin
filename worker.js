@@ -150,10 +150,12 @@ async function api(req, env, me, col, id, sub, url) {
       // ponytail: read-then-write, two phones redeeming the same code in the same second could both pass; fine for one front desk
     }
     const order = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), ids = [];
+    // Paying for a massage that was started keeps its start time, for the owner's sales list
+    const started = d.open ? (await get(env, "open", str(d.open, 64)))?.start : "";
     for (const [i, { svc, th, disc, idNo }] of items.entries()) {
       const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(disc && { list, disc, idNo }) });
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(started && { start: started }), ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     // Paying for a massage that was started: it is no longer in progress

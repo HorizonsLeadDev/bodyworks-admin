@@ -117,6 +117,7 @@ const inprog = (await get("pos", cash)).open;
 assert.deepEqual(inprog.map(o => [o.id, o.where, o.items[0].who, o.items[0].mins]), [[op, "outbound", "Ana", 90]]);
 assert.equal(await st("POST", "sales", cash, { items: inprog[0].items, where: "outbound", pay: "cash", open: op }), 201);
 assert.deepEqual((await get("pos", cash)).open, []);
+assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE col = 'sales' AND json_extract(data, '$.start') IS NOT NULL").all().length, 1); // keeps when it started
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
 assert.deepEqual((await get("pos", cash)).open, []);
