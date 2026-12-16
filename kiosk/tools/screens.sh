@@ -26,7 +26,7 @@ tap_text() {
   read -r x y < <(python3 - "$1" <<'PY'
 import re, sys
 s = open('/tmp/u.xml').read()
-m = re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(sys.argv[1]), s)
+m = re.search(r'(?i)text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(sys.argv[1]), s)
 print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else print(0, 0)
 PY
 )
@@ -35,11 +35,13 @@ PY
 }
 
 adb install -r horizons-kiosk.apk
+# Skip Android's one-time "Viewing full screen" tip, which blocks the screen reader used by tap_id
+adb shell settings put secure immersive_mode_confirmations confirmed
 
 # First run without device owner: set the PIN; Android only pins the app (the weak lock)
 adb shell am start -n $PKG/.MainActivity
 sleep 8
-shot 0-opened 0; tap_text "Got it"; sleep 1; tap_text "Got it"
+shot 0-opened 0; tap_text "Got it"
 shot 1-first-run 1
 tap_id newPin; adb shell input text 1234
 tap_id changePin
