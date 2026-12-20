@@ -137,7 +137,12 @@ async function api(req, env, me, col, id, sub, url) {
       items: items.map(({ svc, th, disc, idNo, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(disc && { disc, idNo }) })) });
     return json({ id: oid }, 201);
   }
-  if (col === "open" && method === "DELETE" && id) { await del(env, "open", id); return ok(); }
+  // Cancelling a started massage keeps a copy for the owner, so a massage can't disappear without a trace
+  if (col === "open" && method === "DELETE" && id) {
+    const o = await get(env, "open", id);
+    if (o) { await put(env, "cancelled", id, { ...o, day: businessDay(), at: new Date().toISOString(), by: me.role }); await del(env, "open", id); }
+    return ok();
+  }
 
   if (col === "sales" && method === "POST" && !id) {
     const d = await body(), items = await readItems(d);
@@ -154,11 +159,14 @@ async function api(req, env, me, col, id, sub, url) {
     }
     const order = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), ids = [];
     // Paying for a massage that was started keeps its start time, for the owner's sales list
-    const started = d.open ? (await get(env, "open", str(d.open, 64)))?.start : "";
+    const o = d.open ? await get(env, "open", str(d.open, 64)) : null, started = o?.start || "";
+    // Paid for something other than what was started (another service, therapist or a discount added): the owner sees what it started as
+    const key = l => l.map(x => [x.service, x.therapist, x.disc || ""].join("|")).sort().join(",");
+    const startedAs = o && key(o.items) !== key(items.map(x => ({ service: x.sid, therapist: x.tid, disc: x.disc }))) ? o.items.map(x => `${x.name} (${x.who}${x.disc ? ", " + x.disc : ""})`).join(", ") : "";
     for (const [i, { svc, th, disc, idNo }] of items.entries()) {
       const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(started && { start: started }), ...(disc && { list, disc, idNo }) });
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     // Paying for a massage that was started: it is no longer in progress
@@ -168,11 +176,12 @@ async function api(req, env, me, col, id, sub, url) {
   }
   // Void instead of delete, so the owner still sees it. The cashier can only void today's sales.
   if (col === "sales" && method === "POST" && id && sub === "void") {
-    const s = await get(env, "sales", id);
+    const s = await get(env, "sales", id), reason = str((await body()).reason, 100);
     if (!s) return fail("Not found", 404);
+    if (!owner && !reason) return fail("Type why it is voided", 400);
     if (!owner && s.day !== businessDay()) return fail("Only today's sales can be voided", 403);
     if (s.void) return ok();
-    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidAt: new Date().toISOString() });
+    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidReason: reason, voidAt: new Date().toISOString() });
     if (s.gift) { const g = await get(env, "gifts", s.gift); if (g?.sale === id) await put(env, "gifts", s.gift, { ...g, status: "active", usedOn: "", sale: "" }); }
     return ok();
   }
@@ -184,7 +193,7 @@ async function api(req, env, me, col, id, sub, url) {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");
     if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
     const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to), attendance = await byDay(env, "attendance", from, to);
-    return json({ sales, penalties, attendance, expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees"), attendance) });
+    return json({ sales, penalties, attendance, cancelled: await byDay(env, "cancelled", from, to), expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees"), attendance) });
   }
   if (col === "cashier-password" && method === "PUT") {
     const pw = str((await body()).password, 200);
@@ -206,7 +215,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "backup" && method === "GET") {
     const out = {};
-    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts"]) out[c] = await all(env, c);
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts", "cancelled"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);
