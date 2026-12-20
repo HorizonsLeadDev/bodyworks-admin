@@ -122,6 +122,13 @@ assert.equal(await st("POST", `sales/${s1}/void`, cash, { reason: "x" }), 403);
 assert.equal(await st("POST", `sales/${s1}/void`, boss, {}), 204);
 // Start a massage, then pay at the end: in progress until paid, with the service time for "Busy until"
 assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "cy" }] }), 400);
+// The customer's name rides along from the started massage to the sale
+const opn = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", customer: "  Mrs. Tan " }] })).json()).id;
+assert.equal((await get("pos", cash)).open[0].items[0].customer, "Mrs. Tan");
+assert.equal(await st("DELETE", "open/" + opn, cash), 204);
+const named = (await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", customer: "Mr. Cruz" }], pay: "card" })).json()).id;
+assert.equal((await get("pos", cash)).sales.find(s => s.id === named).customer, "Mr. Cruz");
+assert.equal(await st("POST", `sales/${named}/void`, cash, { reason: "test" }), 204);
 const op = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana" }], where: "outbound" })).json()).id;
 const inprog = (await get("pos", cash)).open;
 assert.deepEqual(inprog.map(o => [o.id, o.where, o.items[0].who, o.items[0].mins]), [[op, "outbound", "Ana", 90]]);
@@ -132,7 +139,7 @@ const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedis
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
 assert.deepEqual((await get("pos", cash)).open, []);
 // A cancelled massage stays on the owner's report, with who cancelled it
-assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);
+assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.filter(c => c.id === op2).map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);
 // Paid the same as started: no flag. Paid as something else (here another therapist): the sale says what it started as
 const flagged = () => sql.prepare("SELECT json_extract(data, '$.startedAs') a FROM docs WHERE col = 'sales' AND json_extract(data, '$.startedAs') IS NOT NULL").all().map(r => r.a);
 assert.deepEqual(flagged(), []);

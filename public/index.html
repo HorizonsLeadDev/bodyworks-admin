@@ -97,7 +97,7 @@ svg.chart line{stroke:var(--line)}
 body.big{font-size:20px}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:73px}
-body.big nav.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
+body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
 body.big nav.tabs button{font-size:clamp(.72rem,3.2vw,.95rem);min-height:64px;padding:6px 2px}
 body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
@@ -308,6 +308,20 @@ body.big main.wide{max-width:1240px}
 .chk{display:flex;gap:10px;flex-wrap:wrap}
 .chk button{min-height:56px;padding:10px 18px;border:1.5px dashed var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:1rem;color:var(--muted);cursor:pointer}
 .chk button[aria-pressed=true]{border:1.5px solid var(--teal);background:var(--teal);color:#fff}
+/* Today, revised */
+.three{display:grid;gap:12px;margin-bottom:14px}@media(min-width:640px){.three{grid-template-columns:repeat(3,1fr)}}
+.two{display:grid;gap:12px;margin-bottom:14px;align-items:start}.two .card{margin:0}@media(min-width:760px){.two{grid-template-columns:1fr 1fr}}
+.look{border:2px solid #f0c8c4;background:#fff8f7}.look h2{color:var(--bad)}
+.drawer .dr{font:500 clamp(1.7rem,7vw,2.4rem)/1.2 Poppins,sans-serif;margin:0 0 4px}.drawer p{margin:0 0 4px}
+.sl2 .sale{border-top:1px solid var(--line)}.sl2 .sale summary{display:grid;grid-template-columns:5.5em 1fr auto;gap:10px;align-items:center;padding:12px 4px;color:var(--ink);font-weight:400;list-style:none}
+.sl2 .sale summary::-webkit-details-marker{display:none}.sl2 .t{color:var(--muted)}.sl2 .amt{text-align:right;font-weight:700}.sl2 .amt small{display:block;font-weight:400;color:var(--muted);font-size:.75em}
+.sl2 .sale.void{opacity:.55}.sl2 .sale.void .what b,.sl2 .sale.void .amt{text-decoration:line-through}
+.sl2 .more{padding:0 4px 12px 5.5em;font-size:.9em}.sl2 .foot{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;font-weight:700}
+@media(max-width:640px){.sl2 .sale summary{grid-template-columns:1fr auto}.sl2 .t{grid-column:1/-1;font-size:.8em}.sl2 .more{padding-left:4px}}
+.two-tiles{grid-template-columns:1fr 1fr}
+.daynav{display:flex;gap:8px;align-items:center}.daynav .btn{min-width:56px;font-size:1.4rem;padding:0}.daynav input{width:auto;min-height:56px}
+.rdname{font:500 1.05rem Poppins,sans-serif;margin:4px 0 8px}.sl2 .what small{display:block;color:var(--muted);font-size:.8em}.rsum{margin:6px 0 0}
+#namebox{margin:8px 0}
 </style>
 </head>
 <body>

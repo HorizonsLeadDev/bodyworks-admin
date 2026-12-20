@@ -89,7 +89,7 @@ async function login(req, env) {
 }
 
 // What the cashier may see of a sale: no commission
-const cashierSale = s => ({ id: s.id, order: s.order || s.id, disc: s.disc || "", at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
+const cashierSale = s => ({ id: s.id, customer: s.customer || "", order: s.order || s.id, disc: s.disc || "", at: s.at, service: s.service, price: s.price, therapist: s.therapist, pay: s.pay, where: s.where || "shop", gift: s.gift || "", void: !!s.void });
 
 async function api(req, env, me, col, id, sub, url) {
   const owner = me.role === "owner", method = req.method;
@@ -121,9 +121,9 @@ async function api(req, env, me, col, id, sub, url) {
       const svc = await get(env, "services", str(it?.service, 64)), th = await get(env, "employees", str(it?.therapist, 64));
       if (!svc || svc.active === false) return "Pick a service";
       if (!isTherapist(th)) return "Pick a therapist";
-      const disc = ["senior", "pwd"].includes(it.disc) ? it.disc : "", idNo = str(it.idNo, 30);
+      const disc = ["senior", "pwd"].includes(it.disc) ? it.disc : "", idNo = str(it.idNo, 30), customer = str(it.customer, 60);
       if (disc && !idNo) return "Enter the senior or PWD ID number";
-      items.push({ svc, th, disc, idNo, sid: str(it.service, 64), tid: str(it.therapist, 64) });
+      items.push({ svc, th, disc, idNo, customer, sid: str(it.service, 64), tid: str(it.therapist, 64) });
     }
     return items;
   };
@@ -134,7 +134,7 @@ async function api(req, env, me, col, id, sub, url) {
     if (typeof items === "string") return fail(items, 400);
     const oid = crypto.randomUUID();
     await put(env, "open", oid, { start: new Date().toISOString(), day: businessDay(), where: WHERES.includes(d.where) ? d.where : "shop",
-      items: items.map(({ svc, th, disc, idNo, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(disc && { disc, idNo }) })) });
+      items: items.map(({ svc, th, disc, idNo, customer, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(customer && { customer }), ...(disc && { disc, idNo }) })) });
     return json({ id: oid }, 201);
   }
   // Cancelling a started massage keeps a copy for the owner, so a massage can't disappear without a trace
@@ -163,10 +163,10 @@ async function api(req, env, me, col, id, sub, url) {
     // Paid for something other than what was started (another service, therapist or a discount added): the owner sees what it started as
     const key = l => l.map(x => [x.service, x.therapist, x.disc || ""].join("|")).sort().join(",");
     const startedAs = o && key(o.items) !== key(items.map(x => ({ service: x.sid, therapist: x.tid, disc: x.disc }))) ? o.items.map(x => `${x.name} (${x.who}${x.disc ? ", " + x.disc : ""})`).join(", ") : "";
-    for (const [i, { svc, th, disc, idNo }] of items.entries()) {
+    for (const [i, { svc, th, disc, idNo, customer }] of items.entries()) {
       const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(disc && { list, disc, idNo }) });
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(customer && { customer }), ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     // Paying for a massage that was started: it is no longer in progress
