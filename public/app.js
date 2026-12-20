@@ -30,6 +30,7 @@ const ICONS = {
   mega: '<path d="M3 10v4h3l8 5V5l-8 5zM18 9a4 4 0 0 1 0 6M7 14l1 6h3l-1-5"/>',
   pencil: '<path d="m4 20 1-5L16 4l4 4L9 19zM14 6l4 4"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  rsv: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
 };
 const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -63,7 +64,7 @@ async function start() {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
     $("#ctabs")?.remove(); // start() can run twice (for example a double tap on Sign in), so never add the tabs twice
-    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button></nav>`);
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Reservations</button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
       <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
@@ -71,7 +72,7 @@ async function start() {
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["more", "More"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Reservations"], ["more", "More"]];
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
@@ -86,7 +87,7 @@ function show(t) {
   $("#main").onclick = $("#main").onchange = null;
   $("#main").classList.toggle("wide", t === "today");
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView })[t]();
+  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView })[t]();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
 $("#retry").onclick = () => location.reload();
@@ -623,6 +624,47 @@ function table(head, rows) {
   return `<table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 // One series, so one hue and no legend. Each bar has a hover/long-press title; the Day by day table is the text view.
+
+// ---------- Reservations (owner books, cashier sees) ----------
+// A month calendar with the number of bookings per day; tap a day to see its time slots.
+// Times run from noon to 1:30 AM, and a time after midnight belongs to the same business day.
+const SLOTS = Array.from({ length: 28 }, (_, i) => { const m = 12 * 60 + i * 30, h = Math.floor(m / 60) % 24; return `${String(h).padStart(2, "0")}:${m % 60 ? "30" : "00"}`; });
+const slotKey = t => (+t.slice(0, 2) + 12) % 24 * 60 + +t.slice(3); // noon first, 1:30 AM last
+const hhmm = t => { const h = +t.slice(0, 2); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "AM" : "PM"}`; };
+let rsvDay = null;
+async function reservationsView() {
+  const owner = me.role === "owner", today = bizDay(), sel = rsvDay || today, m = sel.slice(0, 7), from = m + "-01", to = lastDay(m);
+  const [list, svcs, emps] = await Promise.all([api("GET", `reservations?from=${from}&to=${to}`), owner ? api("GET", "services") : null, owner ? api("GET", "employees") : null]);
+  const per = list.reduce((o, r) => ((o[r.day] ||= []).push(r), o), {}), lead = (new Date(from + "T12:00:00Z").getUTCDay() + 6) % 7, n = +to.slice(8);
+  const cells = [...Array(lead).fill(""), ...Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, "0")}`)];
+  const day = (per[sel] || []).sort((a, b) => slotKey(a.time) - slotKey(b.time));
+  const move = k => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + k, 1)).toISOString().slice(0, 10);
+  $("#main").innerHTML = `<div class="rsv">
+    <section class="card cal"><div class="monthnav"><button class="btn ghost" data-mv="${move(-1)}" aria-label="Month before">‹</button><h2 aria-live="polite">${fmt(from, { month: "long", year: "numeric" })}</h2><button class="btn ghost" data-mv="${move(1)}" aria-label="Month after">›</button></div>
+      <div class="grid7">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(w => `<span class="wd">${w}</span>`).join("")}
+      ${cells.map(c => c ? `<button class="dc${c === sel ? " on" : ""}${c === today ? " today" : ""}${c < today ? " past" : ""}" data-day="${c}" aria-pressed="${c === sel}" aria-label="${fmt(c, { weekday: "long", month: "long", day: "numeric" })}${per[c] ? ", " + per[c].length + " booked" : ""}"><b>${+c.slice(8)}</b>${per[c] ? `<i>${per[c].length}</i>` : ""}</button>` : "<span></span>").join("")}</div></section>
+    <section class="card"><h2>${sel === today ? "Today, " : ""}${longDate(sel)}</h2>
+      ${day.length ? `<ul class="list slots">${day.map(r => `<li><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}</div>${owner ? `<button class="btn danger small" data-del="${esc(r.id)}">Remove</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No reservations this day.</p>`}</section>
+    ${owner ? `<form class="card" id="rf"><h2>Add a reservation on ${fmt(sel, { month: "long", day: "numeric" })}</h2>
+      <label for="rc">Customer name</label><input id="rc" required maxlength="60" autocomplete="off">
+      <label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off">
+      <div class="row2"><div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
+        <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div></div>
+      <label for="rs">Service</label><select id="rs" required>${svcs.filter(s => s.active !== false).sort((a, b) => a.price - b.price).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${peso(s.price)}</option>`).join("")}</select>
+      <label for="rw">Therapist</label><select id="rw"><option value="">Any therapist</option>${emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out")).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</select>
+      <label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204, prefers strong pressure" autocomplete="off">
+      <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save reservation</button></form>` : ""}</div>`;
+  $("#main").onclick = async e => {
+    const b = e.target.closest("[data-day],[data-mv]"); if (b) { rsvDay = b.dataset.day || b.dataset.mv; return reservationsView(); }
+    const x = e.target.closest("[data-del]"); if (x && confirmTap(x, "Tap again to remove")) { await api("DELETE", "reservations/" + x.dataset.del); reservationsView(); }
+  };
+  if (owner) $("#rf").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("PUT", "reservations/" + crypto.randomUUID(), { day: sel, time: $("#rt").value, customer: $("#rc").value, phone: $("#rp").value, people: +$("#rn").value, service: $("#rs").value, therapist: $("#rw").value, note: $("#rnote").value });
+      done("Reservation saved", `${esc($("#rc").value)} · ${fmt(sel, { month: "short", day: "numeric" })}, ${hhmm($("#rt").value)}`); reservationsView(); }
+    catch (err) { $("#rerr").textContent = err.message; }
+  };
+}
 
 // ---------- Owner: settings ----------
 async function settingsView() {

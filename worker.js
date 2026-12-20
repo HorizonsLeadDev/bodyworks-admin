@@ -186,8 +186,25 @@ async function api(req, env, me, col, id, sub, url) {
     return ok();
   }
 
+  // Reservations: the owner books them, the cashier sees them on the POS calendar
+  if (col === "reservations" && method === "GET" && !id) {
+    const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+    if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
+    return json(await byDay(env, "reservations", from, to));
+  }
+
   // Everything below is the owner's
   if (!owner) return fail("Owner only", 403);
+
+  if (col === "reservations" && method === "PUT" && id) {
+    const d = await body(), customer = str(d.customer, 60), time = str(d.time, 5), svc = await get(env, "services", str(d.service, 64));
+    if (!customer || !isDay(d.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !svc) return fail("Name, day, time and service required", 400);
+    const th = d.therapist ? await get(env, "employees", str(d.therapist, 64)) : null;
+    await put(env, "reservations", id, { day: d.day, time, customer, phone: str(d.phone, 30), service: str(d.service, 64), serviceName: svc.name, mins: minsOf(svc),
+      ...(isTherapist(th) && { therapist: str(d.therapist, 64), who: th.name }), people: Math.min(Math.max(+d.people || 1, 1), 10), note: str(d.note, 200) });
+    return ok();
+  }
+  if (col === "reservations" && method === "DELETE" && id) { await del(env, "reservations", id); return ok(); }
 
   if (col === "report" && method === "GET") {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");
@@ -215,7 +232,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "backup" && method === "GET") {
     const out = {};
-    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts", "cancelled"]) out[c] = await all(env, c);
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts", "cancelled", "reservations"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);
