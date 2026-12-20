@@ -258,6 +258,7 @@ body.pos main{max-width:none;padding:0;margin:0;width:100%}
 .srows li{display:grid;grid-template-columns:76px 1fr auto auto;gap:12px}
 .srows .t{font:500 1rem Poppins,sans-serif;color:var(--muted)}.srows small{display:block;color:var(--muted)}
 .srows .amt{font:500 1.1rem Poppins,sans-serif}
+.srows .vr{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}.srows .vr input{flex:1;min-width:200px}.srows .vr .msg{flex-basis:100%;margin:0}
 .srows li.void{opacity:.5}.srows li.void .amt{text-decoration:line-through}
 .tag{display:inline-block;font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:20px;background:var(--teal-soft);color:var(--teal);margin-left:6px;vertical-align:2px}
 .small{font-size:.85rem}
@@ -314,7 +315,7 @@ body.big main.wide{max-width:1240px}
 <nav class="tabs" id="tabs" hidden aria-label="Sections"></nav>
 <main id="main"><p class="muted">Loading…</p></main>
 <div class="done" id="done" role="status" aria-live="polite" hidden><div><span class="c" aria-hidden="true">✓</span><h2 id="donet"></h2><p id="doned"></p></div></div>
-<div class="oops" id="oops" role="alert" hidden><p>Something didn't load. Check the internet, then try again.</p><button class="btn" onclick="location.reload()">Try again</button></div>
+<div class="oops" id="oops" role="alert" hidden><p>Something didn't load. Check the internet, then try again.</p><button class="btn" id="retry">Try again</button></div>
 <script src="/app.js"></script>
 </body>
 </html>
