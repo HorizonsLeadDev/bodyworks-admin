@@ -208,7 +208,11 @@ async function api(req, env, me, col, id, sub, url) {
       therapists, ...(therapists[0] && { therapist: therapists[0].id }), ...(who && { who }), people, note: str(d.note, 200) });
     return ok();
   }
-  if (col === "reservations" && method === "DELETE" && id) { await del(env, "reservations", id); return ok(); }
+  // A cancelled booking is kept, crossed out, with the reason
+  if (col === "reservations" && method === "POST" && id && sub === "cancel") {
+    const r = await get(env, "reservations", id); if (!r) return fail("Booking not found", 404);
+    await put(env, "reservations", id, { ...r, cancelled: { at: new Date().toISOString(), reason: str((await body()).reason, 100) } }); return ok();
+  }
 
   if (col === "report" && method === "GET") {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");

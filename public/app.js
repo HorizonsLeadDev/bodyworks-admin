@@ -316,7 +316,7 @@ const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
 // The next bookings today (from 30 minutes ago on), at the top of New sale
 function booked() {
   const t = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()), h = +t.slice(0, 2);
-  const nowKey = h >= 6 && h < 12 ? 0 : slotKey(t) - 30, next = (pos.reservations || []).filter(r => slotKey(r.time) >= nowKey).sort((a, b) => slotKey(a.time) - slotKey(b.time)).slice(0, 3);
+  const nowKey = h >= 6 && h < 12 ? 0 : slotKey(t) - 30, next = (pos.reservations || []).filter(r => !r.cancelled && slotKey(r.time) >= nowKey).sort((a, b) => slotKey(a.time) - slotKey(b.time)).slice(0, 3);
   $("#booked").innerHTML = next.length ? `<h2 class="stp"><span class="num bkn">${next.length}</span>Booked today</h2><div class="inprog">${next.map(r => `<button class="ip bk" data-book="${esc(r.id)}"><b>${hhmm(r.time)} · ${esc(r.customer)}${r.people > 1 ? ` (${r.people})` : ""}</b><span>${esc(r.serviceName)}</span><small>${r.who ? esc(r.who) : "Any therapist"}${r.note ? " · " + esc(r.note) : ""}</small></button>`).join("")}</div>` : "";
 }
 function paint() {
@@ -651,16 +651,16 @@ let rsvDay = null;
 async function reservationsView() {
   const owner = me.role === "owner", today = bizDay(), sel = rsvDay || today, m = sel.slice(0, 7), from = m + "-01", to = lastDay(m);
   const [list, svcs, emps] = await Promise.all([api("GET", `reservations?from=${from}&to=${to}`), owner ? api("GET", "services") : null, owner ? api("GET", "employees") : null]);
-  const per = list.reduce((o, r) => ((o[r.day] ||= []).push(r), o), {}), lead = (new Date(from + "T12:00:00Z").getUTCDay() + 6) % 7, n = +to.slice(8);
+  const per = list.filter(r => !r.cancelled).reduce((o, r) => ((o[r.day] ||= []).push(r), o), {}), lead = (new Date(from + "T12:00:00Z").getUTCDay() + 6) % 7, n = +to.slice(8);
   const cells = [...Array(lead).fill(""), ...Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, "0")}`)];
-  const day = (per[sel] || []).sort((a, b) => slotKey(a.time) - slotKey(b.time));
+  const day = list.filter(r => r.day === sel).sort((a, b) => slotKey(a.time) - slotKey(b.time));
   const move = k => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + k, 1)).toISOString().slice(0, 10);
   $("#main").innerHTML = `<div class="rsv">
     <section class="card cal"><div class="monthnav"><button class="btn ghost" data-mv="${move(-1)}" aria-label="Month before">‹</button><h2 aria-live="polite">${fmt(from, { month: "long", year: "numeric" })}</h2><button class="btn ghost" data-mv="${move(1)}" aria-label="Month after">›</button></div>
       <div class="grid7">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(w => `<span class="wd">${w}</span>`).join("")}
       ${cells.map(c => c ? `<button class="dc${c === sel ? " on" : ""}${c === today ? " today" : ""}${c < today ? " past" : ""}" data-day="${c}" aria-pressed="${c === sel}" aria-label="${fmt(c, { weekday: "long", month: "long", day: "numeric" })}${per[c] ? ", " + per[c].length + " booked" : ""}"><b>${+c.slice(8)}</b>${per[c] ? `<i>${per[c].length}</i>` : ""}</button>` : "<span></span>").join("")}</div></section>
     <section class="card"><h2>${sel === today ? "Today, " : ""}${longDate(sel)}</h2>
-      ${day.length ? `<ul class="list slots">${day.map(r => `<li><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}</div>${owner ? `<button class="btn danger small" data-del="${esc(r.id)}">Remove</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No bookings this day.</p>`}</section>
+      ${day.length ? `<ul class="list slots">${day.map(r => `<li${r.cancelled ? ' class="cx"' : ""}><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}${r.cancelled ? `<br><b class="cxr">Cancelled${r.cancelled.reason ? ": " + esc(r.cancelled.reason) : ""}</b>` : ""}</div>${owner && !r.cancelled ? `<button class="btn danger small" data-cx="${esc(r.id)}">Cancel</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No bookings this day.</p>`}</section>
     ${owner ? `<form class="card" id="rf"><h2>Add a booking on ${fmt(sel, { month: "long", day: "numeric" })}</h2>
       <label for="rc">Reservation under</label><input id="rc" required maxlength="60" autocomplete="off">
       <label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off">
@@ -672,7 +672,13 @@ async function reservationsView() {
       <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save booking</button></form>` : ""}</div>`;
   $("#main").onclick = async e => {
     const b = e.target.closest("[data-day],[data-mv]"); if (b) { rsvDay = b.dataset.day || b.dataset.mv; return reservationsView(); }
-    const x = e.target.closest("[data-del]"); if (x && confirmTap(x, "Tap again to remove")) { await api("DELETE", "reservations/" + x.dataset.del); reservationsView(); }
+    // Cancel asks why; the booking stays on the calendar, crossed out
+    const x = e.target.closest("[data-cx]"); if (!x || x.closest("li").querySelector(".vr")) return;
+    x.closest("li").insertAdjacentHTML("beforeend", `<form class="vr"><label class="sr" for="cx${esc(x.dataset.cx.slice(0, 8))}">Why cancel it?</label><input id="cx${esc(x.dataset.cx.slice(0, 8))}" maxlength="100" placeholder="Why? e.g. customer called, sick" autocomplete="off"><button class="btn danger small">Cancel booking</button><p class="msg err" role="alert"></p></form>`);
+    const f = x.closest("li").querySelector(".vr"); f.querySelector("input").focus();
+    f.onsubmit = async ev => { ev.preventDefault(); f.querySelector("button").disabled = true;
+      try { await api("POST", `reservations/${x.dataset.cx}/cancel`, { reason: f.querySelector("input").value }); reservationsView(); }
+      catch (err) { f.querySelector(".msg").textContent = err.message; f.querySelector("button").disabled = false; } };
   };
   // One therapist picker per person, so a couple or group can each have their own
   const ths = owner && emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
