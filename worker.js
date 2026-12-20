@@ -107,6 +107,7 @@ async function api(req, env, me, col, id, sub, url) {
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
+      reservations: await byDay(env, "reservations", day, day),
     });
   }
 

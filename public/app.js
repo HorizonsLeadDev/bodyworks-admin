@@ -241,6 +241,7 @@ async function posView() {
   stats();
   const groups = [...new Set(pos.services.map(s => s.group))];
   $("#main").innerHTML = `<div class="posgrid"><section class="posleft">
+    <div id="booked"></div>
     <div id="inprog"></div>
     ${!pos.services.length ? `<div class="card">No services yet. Ask the owner to add them.</div>` : ""}
     <h2 class="stp" id="s1"><span class="num" id="n1">1</span>Service</h2>
@@ -280,6 +281,9 @@ async function posView() {
     if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = $("#cname").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
     const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
+    // Tapping a booking fills in its service, therapist and name
+    const bk = e.target.closest("[data-book]"); if (bk) { const r = pos.reservations.find(v => v.id === bk.dataset.book); if (!r) return;
+      if (svcOf(r.service)) pick.service = r.service; if (r.therapist && thOf(r.therapist)) pick.therapist = r.therapist; $("#cname").value = r.customer; return paint(); }
     if (e.target.closest("#clear")) {
       if (openId) { if (!confirmTap($("#clear"), "Tap again to cancel it")) return; await api("DELETE", "open/" + openId); return posView(); }
       return reset();
@@ -304,7 +308,14 @@ const cur = () => ({ service: pick.service, therapist: pick.therapist, ...($("#c
 const items = () => [...order, ...(pick.service && pick.therapist ? [cur()] : [])];
 const priceOf = it => it.disc ? Math.round(svcOf(it.service).price * 0.8) : svcOf(it.service).price; // same 20% as the server
 const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
+// The next bookings today (from 30 minutes ago on), at the top of New sale
+function booked() {
+  const t = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()), h = +t.slice(0, 2);
+  const nowKey = h >= 6 && h < 12 ? 0 : slotKey(t) - 30, next = (pos.reservations || []).filter(r => slotKey(r.time) >= nowKey).sort((a, b) => slotKey(a.time) - slotKey(b.time)).slice(0, 3);
+  $("#booked").innerHTML = next.length ? `<h2 class="stp"><span class="num bkn">${next.length}</span>Booked today</h2><div class="inprog">${next.map(r => `<button class="ip bk" data-book="${esc(r.id)}"><b>${hhmm(r.time)} · ${esc(r.customer)}${r.people > 1 ? ` (${r.people})` : ""}</b><span>${esc(r.serviceName)}</span><small>${r.who ? esc(r.who) : "Any therapist"}${r.note ? " · " + esc(r.note) : ""}</small></button>`).join("")}</div>` : "";
+}
 function paint() {
+  booked();
   document.querySelectorAll("#main [data-k]").forEach(b => b.setAttribute("aria-pressed", (pick[b.dataset.k] ?? "") === b.dataset.v));
   // In progress: who is with a customer, and since when
   const now = Date.now();
