@@ -1,4 +1,6 @@
-import worker, { businessDay, commission, pay } from "./worker.js";
+import worker, { businessDay, commission, pay, ext30Of } from "./worker.js";
+// Extra 30 minutes follow each service's own rate (Marco's price list)
+assert.deepEqual([{ name: "Swedish massage", price: 500, mins: 60 }, { name: "Aromatherapy massage", price: 550, mins: 60 }, { name: "Ventosa massage", price: 1000, mins: 90 }, { name: "BodyWorks foot treatment", price: 750, mins: 90 }, { name: "Swedish massage", price: 500, mins: 60, ext30: 0 }].map(ext30Of), [250, 275, 350, 250, 0]);
 import assert from "node:assert";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -46,7 +48,7 @@ await signIn("lola-secret-1", "7.7.7.7");
 console.log("login ok");
 
 // Owner sets up the shop and the cashier password
-assert.equal(await st("PUT", "services/swedish", boss, { name: "Swedish massage", price: 500 }), 204);
+assert.equal(await st("PUT", "services/swedish", boss, { name: "Swedish massage", price: 500, ext30: 250 }), 204);
 assert.equal(await st("PUT", "services/old", boss, { name: "Old", price: 1, active: false }), 204);
 assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out" }), 204);
 assert.equal(await st("PUT", "employees/bea", boss, { name: "Bea", role: "in" }), 204);
@@ -137,12 +139,12 @@ assert.deepEqual((await get("pos", cash)).open, []);
 assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE col = 'sales' AND json_extract(data, '$.start') IS NOT NULL").all().length, 1); // keeps when it started
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
-// Longer massages: Swedish +30 min costs 250, up to 2.5 hours; a started one can be made longer, and is paid at that length
-assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 90 }] }), 400); // 1.5 h + 1.5 h is too long
+// Longer massages: Swedish +30 min costs 250, add-ons up to +120 min; a started one can be made longer, and is paid at that length
+assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 150 }] }), 400); // more than +120 min
 const opL = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30 }] })).json()).id;
 assert.equal((await get("pos", cash)).open.find(o => o.id === opL).items[0].mins, 120);
 assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 60 }), 204);
-assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 90 }), 400);
+assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 45 }), 400);
 const lo = (await get("pos", cash)).open.find(o => o.id === opL);
 assert.deepEqual([lo.items[0].mins, lo.items[0].ext], [150, 60]);
 const long = await (await raw("POST", "sales", cash, { items: lo.items, pay: "cash", open: opL })).json();

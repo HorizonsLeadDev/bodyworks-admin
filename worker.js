@@ -40,10 +40,11 @@ const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
 // How long a service takes, for "Busy until" on the POS. The owner can set minutes per service in Settings.
-// Longer massages (Marco, 2026-12-20): each extra 30 minutes costs Swedish 250, aromatherapy 275, specialties 350, up to 2.5 hours in all.
-// The owner can change it per service in Settings (0 means only the normal length).
-export const MAX_MINS = 150;
-export const ext30Of = s => s.ext30 != null && s.ext30 !== "" ? +s.ext30 || 0 : /swedish/i.test(s.name) ? 250 : /aroma/i.test(s.name) ? 275 : /ventosa|hot stone|herbal/i.test(s.name) ? 350 : 0;
+// Longer massages (Marco, 2026-12-20): each extra 30 minutes follows the service's own rate: price per 30 minutes of its normal
+// length (Swedish 500/hr -> 250, aromatherapy 550/hr -> 275), and specialties 35% of their 1.5-hour price (1000 -> 350).
+// Add-ons go up to 120 extra minutes. The owner can change the price per service in Settings (0 means only the normal length).
+export const MAX_EXT = 120;
+export const ext30Of = s => s.ext30 != null && s.ext30 !== "" ? +s.ext30 || 0 : /ventosa|hot stone|herbal|specialty/i.test(s.name + " " + (s.group || "")) ? Math.round((+s.price || 0) * 0.35) : Math.round((+s.price || 0) * 30 / minsOf(s));
 export const hrsLabel = m => `${m / 60} ${m === 60 ? "hr" : "hrs"}`;
 export const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90);
 export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
@@ -132,7 +133,7 @@ async function api(req, env, me, col, id, sub, url) {
       if (disc && !idNo) return "Enter the ID number for the discount";
       // A longer massage: ext = extra minutes on top of the normal length, in steps of 30
       const ext = +it.ext || 0;
-      if (ext && (ext % 30 || ext < 0 || !ext30Of(svc) || minsOf(svc) + ext > MAX_MINS)) return `${svc.name} can't be that long`;
+      if (ext && (ext % 30 || ext < 0 || ext > MAX_EXT || !ext30Of(svc))) return `${svc.name} can't be that long`;
       items.push({ svc, th, disc, idNo, customer, ext, sid: str(it.service, 64), tid: str(it.therapist, 64) });
     }
     return items;
@@ -152,7 +153,7 @@ async function api(req, env, me, col, id, sub, url) {
     const o = await get(env, "open", id), d = await body(), it = o?.items[+d.item], ext = +d.ext || 0;
     const svc = it && await get(env, "services", it.service);
     if (!svc) return fail("Massage not found", 404);
-    if (ext && (ext % 30 || ext < 0 || !ext30Of(svc) || minsOf(svc) + ext > MAX_MINS)) return fail(`${svc.name} can't be that long`, 400);
+    if (ext && (ext % 30 || ext < 0 || ext > MAX_EXT || !ext30Of(svc))) return fail(`${svc.name} can't be that long`, 400);
     it.mins = minsOf(svc) + ext; if (ext) it.ext = ext; else delete it.ext;
     await put(env, "open", id, o); return ok();
   }
