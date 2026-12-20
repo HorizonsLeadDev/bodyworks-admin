@@ -1,4 +1,6 @@
-import worker, { businessDay, commission, pay } from "./worker.js";
+import worker, { businessDay, commission, pay, ext30Of } from "./worker.js";
+// Extra 30 minutes follow each service's own rate (Marco's price list)
+assert.deepEqual([{ name: "Swedish massage", price: 500, mins: 60 }, { name: "Aromatherapy massage", price: 550, mins: 60 }, { name: "Ventosa massage", price: 1000, mins: 90 }, { name: "BodyWorks foot treatment", price: 750, mins: 90 }, { name: "Swedish massage", price: 500, mins: 60, ext30: 0 }].map(ext30Of), [250, 275, 350, 250, 0]);
 import assert from "node:assert";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -46,7 +48,7 @@ await signIn("lola-secret-1", "7.7.7.7");
 console.log("login ok");
 
 // Owner sets up the shop and the cashier password
-assert.equal(await st("PUT", "services/swedish", boss, { name: "Swedish massage", price: 500 }), 204);
+assert.equal(await st("PUT", "services/swedish", boss, { name: "Swedish massage", price: 500, ext30: 250 }), 204);
 assert.equal(await st("PUT", "services/old", boss, { name: "Old", price: 1, active: false }), 204);
 assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out" }), 204);
 assert.equal(await st("PUT", "employees/bea", boss, { name: "Bea", role: "in" }), 204);
@@ -66,7 +68,7 @@ assert.equal((await get("me", cash)).role, "cashier");
 
 // The cashier only gets the POS
 const pos = await get("pos", cash);
-assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "", mins: 90 }]);
+assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "", mins: 90, ext30: 250 }]);
 assert.deepEqual(pos.open, []);
 assert.deepEqual(pos.therapists.map(t => t.name).sort(), ["Ana", "Bea"]); // only active therapists, not cashier, misc or removed
 assert.deepEqual(pos.therapists.map(t => Object.keys(t)), [["id", "name"], ["id", "name"]]); // no role, so no pay rate
@@ -92,11 +94,11 @@ assert.equal(await st("POST", "sales", cash, { items: [], pay: "cash" }), 400);
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "cy" }], pay: "cash" }), 400);
 const couple = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "bea" }], pay: "card" })).json();
 assert.equal(couple.ids.length, 2);
-// Senior/PWD: 20% off, ID number required, commission on the discounted price
+// Senior/PWD: 10% off, ID number required, commission on the discounted price
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior" }], pay: "cash" }), 400);
 const sen = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior", idNo: "SC-12345" }], pay: "cash" })).json();
 const senSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === sen.id);
-assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [400, 500, 160, "senior", "SC-12345"]);
+assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [450, 500, 180, "senior", "SC-12345"]);
 assert.equal(await st("POST", `sales/${sen.id}/void`, cash, {}), 400); // the cashier must say why
 assert.equal(await st("POST", `sales/${sen.id}/void`, cash, { reason: "Wrong service" }), 204); // keep the rest of the test's totals unchanged
 const today = (await get("pos", cash)).sales;
@@ -137,6 +139,22 @@ assert.deepEqual((await get("pos", cash)).open, []);
 assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE col = 'sales' AND json_extract(data, '$.start') IS NOT NULL").all().length, 1); // keeps when it started
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
+// Longer massages: Swedish +30 min costs 250, add-ons up to +120 min; a started one can be made longer, and is paid at that length
+assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 150 }] }), 400); // more than +120 min
+const opL = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30 }] })).json()).id;
+assert.equal((await get("pos", cash)).open.find(o => o.id === opL).items[0].mins, 120);
+assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 60 }), 204);
+assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 45 }), 400);
+const lo = (await get("pos", cash)).open.find(o => o.id === opL);
+assert.deepEqual([lo.items[0].mins, lo.items[0].ext], [150, 60]);
+const long = await (await raw("POST", "sales", cash, { items: lo.items, pay: "cash", open: opL })).json();
+const longSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === long.id);
+assert.deepEqual([longSale.service, longSale.price, longSale.startedAs || ""], ["Swedish massage · 2.5 hrs", 1000, ""]);
+assert.equal(await st("POST", `sales/${long.id}/void`, cash, { reason: "test" }), 204);
+// Student: 5% off on the longer price, ID needed
+const stu = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30, disc: "student", idNo: "USC-1" }], pay: "cash" })).json();
+assert.equal((await get("pos", cash)).sales.find(s => s.id === stu.id).price, 713); // 750 less 5%
+assert.equal(await st("POST", `sales/${stu.id}/void`, cash, { reason: "test" }), 204);
 assert.deepEqual((await get("pos", cash)).open, []);
 // A cancelled massage stays on the owner's report, with who cancelled it
 assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.filter(c => c.id === op2).map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);
