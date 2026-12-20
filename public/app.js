@@ -393,7 +393,7 @@ async function salesView() {
   const per = {}; for (const s of live) per[s.therapist] = (per[s.therapist] || 0) + 1;
   const tile = (l, v) => `<div class="tile"><small>${l}</small><b class="n">${v}</b></div>`;
   $("#main").innerHTML = `<div class="salesv">
-    <div class="tiles">${tile("Customers", live.length)}${tile("Total sales", peso(sum(live)))}${tile("Cash", peso(by("cash")))}${tile("Drawer should have", peso(PETTY + by("cash")))}${tile("GCash", peso(by("gcash")))}${tile("Card", peso(by("card")))}${by("gift") ? tile("Gift certificate", peso(by("gift"))) : ""}</div>
+    <div class="tiles">${tile("Customers", live.length)}${tile("Total sales", peso(sum(live)))}${tile("Cash", peso(by("cash")))}${tile("Petty cash", peso(PETTY))}${tile("GCash", peso(by("gcash")))}${tile("Card", peso(by("card")))}${by("gift") ? tile("Gift certificate", peso(by("gift"))) : ""}</div>
     <div class="scols"><div class="card"><h2>Sales, newest first</h2>${!orders.length ? `<p class="muted">No sales yet today.</p>` : `<ul class="list srows">${orders.map(l => {
       const s = l[0], v = l.every(x => x.void), names = [...new Set(l.map(x => x.service))], tags = [l.length > 1 && `${l.length} people`, ...new Set(l.map(x => x.disc && DISC[x.disc])), s.where === "outbound" && "Outbound"].filter(Boolean);
       return `<li class="${v ? "void" : ""}"><span class="t n">${clock(s.at)}</span><div class="grow"><b>${esc(names.length === 1 && l.length > 1 ? `${names[0]} ×${l.length}` : names.join(", "))}</b>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}
