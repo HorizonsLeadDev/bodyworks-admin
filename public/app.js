@@ -662,7 +662,7 @@ async function reservationsView() {
     <section class="card"><h2>${sel === today ? "Today, " : ""}${longDate(sel)}</h2>
       ${day.length ? `<ul class="list slots">${day.map(r => `<li><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}</div>${owner ? `<button class="btn danger small" data-del="${esc(r.id)}">Remove</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No bookings this day.</p>`}</section>
     ${owner ? `<form class="card" id="rf"><h2>Add a booking on ${fmt(sel, { month: "long", day: "numeric" })}</h2>
-      <label for="rc">Customer name</label><input id="rc" required maxlength="60" autocomplete="off">
+      <label for="rc">Reservation under</label><input id="rc" required maxlength="60" autocomplete="off">
       <label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off">
       <div class="row2"><div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
         <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div></div>
