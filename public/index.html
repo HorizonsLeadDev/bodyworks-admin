@@ -97,7 +97,7 @@ svg.chart line{stroke:var(--line)}
 body.big{font-size:20px}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:73px}
-body.big nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
+body.big nav.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
 body.big nav.tabs button{font-size:clamp(.72rem,3.2vw,.95rem);min-height:64px;padding:6px 2px}
 body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
@@ -322,6 +322,14 @@ body.big main.wide{max-width:1240px}
 .daynav{display:flex;gap:8px;align-items:center}.daynav .btn{min-width:56px;font-size:1.4rem;padding:0}.daynav input{width:auto;min-height:56px}
 .rdname{font:500 1.05rem Poppins,sans-serif;margin:4px 0 8px}.sl2 .what small{display:block;color:var(--muted);font-size:.8em}.rsum{margin:6px 0 0}
 #namebox{margin:8px 0}
+.rsv{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}.rsv .card{margin:0}@media(min-width:900px){.rsv{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.rsv #rf{grid-column:1/-1}}
+.grid7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.grid7 .wd{text-align:center;font-size:.75em;color:var(--muted);padding:4px 0}
+.dc{position:relative;min-width:0;padding:0;aspect-ratio:1/.85;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit;color:var(--ink);min-height:44px}
+.dc b{font-weight:600}.dc i{font-style:normal;font-size:.7em;font-weight:700;background:var(--teal);color:#fff;border-radius:999px;padding:1px 7px}
+.dc.past{color:var(--muted);background:#fafafa}.dc.today{border:2px solid var(--twine)}.dc.on{background:var(--teal);border-color:var(--teal);color:#fff}.dc.on i{background:#fff;color:var(--teal)}
+.slots .tm{min-width:5.2em;font:600 1rem Poppins,sans-serif;color:var(--teal)}.ip.bk{background:#eef6f6;border-color:#bcdcdc}.num.bkn{background:var(--teal)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:640px){.slots li{flex-wrap:wrap}.slots .tm{width:100%}.slots .grow{flex-basis:60%}}
 </style>
 </head>
 <body>

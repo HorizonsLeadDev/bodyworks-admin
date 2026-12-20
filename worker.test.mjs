@@ -147,6 +147,14 @@ const op3 = (await (await raw("POST", "open", cash, { items: [{ service: "swedis
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea" }], pay: "cash", open: op3 }), 201);
 assert.deepEqual(flagged(), ["Swedish massage (Ana)"]);
 assert.equal(await st("GET", "open", cash), 403);
+// Reservations: the owner books, the cashier only reads
+const rv = { day: "2026-12-24", time: "15:30", customer: "Mrs. Lim", service: "swedish", therapist: "ana", people: 2, note: "Couple" };
+assert.equal(await st("PUT", "reservations/r1", cash, rv), 403);
+assert.equal(await st("PUT", "reservations/r1", boss, { ...rv, time: "3pm" }), 400);
+assert.equal(await st("PUT", "reservations/r1", boss, rv), 204);
+assert.deepEqual((await get("reservations?from=2026-12-01&to=2026-12-31", cash)).map(r => [r.customer, r.time, r.serviceName, r.who, r.people]), [["Mrs. Lim", "15:30", "Swedish massage", "Ana", 2]]);
+assert.equal(await st("DELETE", "reservations/r1", cash), 403);
+assert.equal(await st("DELETE", "reservations/r1", boss), 204);
 console.log("sales ok");
 
 // A new cashier password signs out old cashier devices, not the owner; logout ends a session
