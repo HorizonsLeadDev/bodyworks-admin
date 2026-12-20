@@ -154,6 +154,8 @@ assert.equal(await st("PUT", "reservations/r1", boss, { ...rv, time: "3pm" }), 4
 assert.equal(await st("PUT", "reservations/r1", boss, rv), 204);
 assert.deepEqual((await get("reservations?from=2026-12-01&to=2026-12-31", cash)).map(r => [r.customer, r.time, r.serviceName, r.who, r.people]), [["Mrs. Lim", "15:30", "Swedish massage", "Ana", 2]]);
 assert.equal(await st("DELETE", "reservations/r1", cash), 403);
+assert.equal(await st("PUT", "reservations/r2", boss, { ...rv, therapist: undefined, therapists: ["ana", "", "bea"], people: 3 }), 204);
+assert.deepEqual((await get("reservations?from=2026-12-24&to=2026-12-24", cash)).find(r => r.id === "r2").who, "Ana, any, Bea");
 assert.equal(await st("DELETE", "reservations/r1", boss), 204);
 console.log("sales ok");
 
