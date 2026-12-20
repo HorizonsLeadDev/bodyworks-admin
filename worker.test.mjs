@@ -66,7 +66,7 @@ assert.equal((await get("me", cash)).role, "cashier");
 
 // The cashier only gets the POS
 const pos = await get("pos", cash);
-assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "", mins: 90 }]);
+assert.deepEqual(pos.services, [{ id: "swedish", name: "Swedish massage", price: 500, group: "", mins: 90, ext30: 250 }]);
 assert.deepEqual(pos.open, []);
 assert.deepEqual(pos.therapists.map(t => t.name).sort(), ["Ana", "Bea"]); // only active therapists, not cashier, misc or removed
 assert.deepEqual(pos.therapists.map(t => Object.keys(t)), [["id", "name"], ["id", "name"]]); // no role, so no pay rate
@@ -137,15 +137,21 @@ assert.deepEqual((await get("pos", cash)).open, []);
 assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE col = 'sales' AND json_extract(data, '$.start') IS NOT NULL").all().length, 1); // keeps when it started
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
-// Add time to a started massage: 30 + 30 for the same person and therapist, paid with the massage
-assert.equal(await st("PUT", "services/ext30", boss, { name: "Extension 30 min", price: 250, group: "Extension", mins: 30 }), 204);
+// Add time to a started massage: priced from the massage (Swedish 250 per 30 min), up to 2.5 hours, paid with it
 const opE = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", customer: "Mrs. Go" }] })).json()).id;
-assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, service: "ext30" }), 204);
-assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, service: "ext30" }), 204);
-assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 5, service: "ext30" }), 404);
+for (const mins of [30, 30]) assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, mins }), 204);
+assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, mins: 30 }), 400); // past 2.5 hours
+assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 1, mins: 30 }), 404); // an extension can't be extended
 const ext = (await get("pos", cash)).open.find(o => o.id === opE);
-assert.deepEqual(ext.items.map(i => [i.name, i.who, i.mins, i.customer, !!i.ext]), [["Swedish massage", "Ana", 90, "Mrs. Go", false], ["Extension 30 min", "Ana", 30, "Mrs. Go", true], ["Extension 30 min", "Ana", 30, "Mrs. Go", true]]);
+assert.deepEqual(ext.items.map(i => [i.name, i.who, i.mins, i.customer, i.ext || 0]), [["Swedish massage", "Ana", 90, "Mrs. Go", 0], ["Swedish massage +30 min", "Ana", 30, "Mrs. Go", 30], ["Swedish massage +30 min", "Ana", 30, "Mrs. Go", 30]]);
 assert.equal(await st("DELETE", "open/" + opE, cash), 204);
+const paidExt = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "ana", ext: 60 }], pay: "cash" })).json();
+assert.deepEqual((await get("pos", cash)).sales.filter(s => s.order === paidExt.order).map(s => [s.service, s.price]), [["Swedish massage +1 hour", 1000]]); // one customer, one sale
+const p90 = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", disc: "senior", idNo: "S1" }, { service: "swedish", therapist: "ana", ext: 60, disc: "senior", idNo: "S1" }, { service: "swedish", therapist: "ana", ext: 30, disc: "senior", idNo: "S1" }], pay: "cash" })).json();
+assert.deepEqual((await get("pos", cash)).sales.filter(s => s.order === p90.order).map(s => [s.service, s.price]), [["Swedish massage +1h 30 min", 1000]]); // 1250 less 20%
+for (const id of p90.ids) assert.equal(await st("POST", `sales/${id}/void`, cash, { reason: "test" }), 204);
+assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30 }], pay: "cash" }), 400);
+for (const id of paidExt.ids) assert.equal(await st("POST", `sales/${id}/void`, cash, { reason: "test" }), 204);
 assert.deepEqual((await get("pos", cash)).open, []);
 // A cancelled massage stays on the owner's report, with who cancelled it
 assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.filter(c => c.id === op2).map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);

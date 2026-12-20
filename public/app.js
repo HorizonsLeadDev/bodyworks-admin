@@ -230,7 +230,7 @@ async function expenseView(step = 1, pick = {}) {
 let pos, pick = {}, order = [], openId = null, cashIn = null;
 // When each person in a started order finishes: a therapist's items run one after another (a massage, then its extensions)
 const endsOf = o => { const t = {}; return o.items.map(it => Date.parse(o.start) + (t[it.therapist] = (t[it.therapist] || 0) + it.mins) * 6e4); };
-const isExt = s => /extension|extend|add.?on/i.test(s.name + " " + (s.group || ""));
+const ext30Of = s => s.ext30 != null && s.ext30 !== "" ? +s.ext30 || 0 : /swedish/i.test(s.name) ? 250 : /aroma/i.test(s.name) ? 275 : /ventosa|hot stone|herbal/i.test(s.name) ? 350 : 0; // same as the server
 const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90); // same default as the server
 const clock = t => new Date(t).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 // When each therapist is free again: start of their in-progress massage plus its length
@@ -240,7 +240,7 @@ function busy() {
   return b;
 }
 async function posView() {
-  pos = await api("GET", "pos"); pos.services.sort((a, b) => isExt(a) - isExt(b) || a.price - b.price);
+  pos = await api("GET", "pos"); pos.services.sort((a, b) => a.price - b.price);
   stats();
   const groups = [...new Set(pos.services.map(s => s.group))];
   $("#main").innerHTML = `<div class="posgrid"><section class="posleft">
@@ -286,7 +286,7 @@ async function posView() {
     const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
     const ex = e.target.closest("[data-ext]"); if (ex && openId) { ex.disabled = true; const id = openId;
-      try { await api("POST", `open/${id}/extend`, { item: +ex.dataset.item, service: ex.dataset.ext }); pos = { ...pos, open: (await api("GET", "pos")).open }; loadOpen(pos.open.find(v => v.id === id)); }
+      try { await api("POST", `open/${id}/extend`, { item: +ex.dataset.item, mins: +ex.dataset.ext }); pos = { ...pos, open: (await api("GET", "pos")).open }; loadOpen(pos.open.find(v => v.id === id)); }
       catch (err) { $("#pmsg").textContent = err.message; ex.disabled = false; } return; }
     // Tapping a booking fills in its service, therapist and name
     const bk = e.target.closest("[data-book]"); if (bk) { const r = pos.reservations.find(v => v.id === bk.dataset.book); if (!r) return;
@@ -311,14 +311,17 @@ function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null
 function loadOpen(o) {
   if (!o) return;
   reset(); openId = o.id; pick.where = o.where || "shop";
-  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, customer, disc, idNo }) => ({ service, therapist, ...(customer && { customer }), ...(disc && { disc, idNo }) }));
+  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, customer, disc, idNo, ext }) => ({ service, therapist, ...(customer && { customer }), ...(disc && { disc, idNo }), ...(ext && { ext }) }));
   paint(); $(".panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 const svcOf = id => pos.services.find(s => s.id === id), thOf = id => pos.therapists.find(t => t.id === id);
 // What will be saved: the services already added, plus the one being picked if it has a therapist
 const cur = () => ({ service: pick.service, therapist: pick.therapist, ...($("#cname").value.trim() && { customer: $("#cname").value.trim() }), ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
 const items = () => [...order, ...(pick.service && pick.therapist ? [cur()] : [])];
-const priceOf = it => it.disc ? Math.round(svcOf(it.service).price * 0.8) : svcOf(it.service).price; // same 20% as the server
+const listOf = it => it.ext ? svcOf(it.service).ext30 * it.ext / 30 : svcOf(it.service).price; // extra time is priced from its massage, like the server
+const priceOf = it => it.disc ? Math.round(listOf(it) * 0.8) : listOf(it); // same 20% as the server
+const hrs = m => m % 60 ? `${Math.floor(m / 60) ? Math.floor(m / 60) + "h " : ""}${m % 60}m` : `${m / 60}h`;
+const lineName = it => it.ext ? `Extra ${it.ext === 30 ? "30 min" : "1 hour"} · ${svcOf(it.service).name}` : svcOf(it.service).name;
 const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
 // The next bookings today (from 30 minutes ago on), at the top of New sale
 function booked() {
@@ -344,10 +347,10 @@ function paint() {
   const o = openId && pos.open.find(v => v.id === openId);
   $("#ptitle").textContent = o ? `Started ${clock(o.start)}` : "This order";
   // Add time: the customer wants 30 minutes or an hour more; tap again to add more (30 + 30, 60 + 30)
-  const exts = pos.services.filter(isExt), base = o ? o.items.map((it, i) => [it, i]).filter(([it]) => !it.ext) : [];
-  $("#addtime").innerHTML = o && exts.length ? `<p class="plabel">Add time</p>${base.map(([it, i]) => `<div class="prow"><span>${esc(it.customer || it.who)}</span><span class="tog">${exts.map(x => `<button data-ext="${esc(x.id)}" data-item="${i}">＋ ${esc(x.name.replace(/extension|extend|add.?on/i, "").trim() || x.name)}</button>`).join("")}</span></div>`).join("")}` : "";
+  const base = o ? o.items.map((it, i) => [it, i]).filter(([it]) => !it.ext && svcOf(it.service)?.ext30) : [], minsFor = i => o.items[i].mins + o.items.filter(x => x.of === i).reduce((a, x) => a + x.mins, 0);
+  $("#addtime").innerHTML = base.length ? `<p class="plabel">Add time <span class="muted">(up to 2½ hours)</span></p>${base.map(([it, i]) => `<div class="prow"><span>${esc(it.customer || it.who)} <small class="muted">${hrs(minsFor(i))}</small></span><span class="tog">${[30, 60].map(m => `<button data-ext="${m}" data-item="${i}"${minsFor(i) + m > 150 ? " disabled" : ""}>＋ ${m === 30 ? "30 min" : "1 hour"}</button>`).join("")}</span></div>`).join("")}` : "";
   $("#clear").hidden = !openId && !list.length && !pick.service; $("#clear").textContent = openId ? "Cancel massage" : "Clear";
-  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${it.customer ? esc(it.customer) + " · " : ""}${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
+  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(lineName(it))}</b><small>${it.customer ? esc(it.customer) + " · " : ""}${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(lineName(it))}">✕</button></li>`),
     half ? `<li class="next"><div class="grow"><b>${esc(svcOf(pick.service).name)}</b><small>Pick a therapist</small></div><b class="n">${peso(svcOf(pick.service).price)}</b><button class="x" data-drop="${order.length}" aria-label="Take out">✕</button></li>` : ""].join("")
     || `<li class="empty">Pick a service and a therapist.</li>`;
   $("#more").disabled = !(pick.service && pick.therapist) || needId;
@@ -717,10 +720,10 @@ async function settingsView() {
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
         <div><label for="pr">Reason</label><select id="pr"><option>Absent</option><option>Violation</option></select></div><button class="btn">Add</button></form>
       ${recentPen.length ? `<ul class="list">${recentPen.map(p => `<li><div class="grow"><b>${esc(p.therapist)}</b><br><span class="muted">${p.day} · ${esc(p.reason)}</span></div><span class="n">${peso(p.amount)}</span><button class="btn danger small" data-pen="${p.id}">Remove</button></li>`).join("")}</ul>` : ""}</div>
-    <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again.</p>
+    <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again. Extra 30 min is the price of 30 more minutes on that massage (0 means it can't be extended).</p>
       ${services.length ? "" : `<button class="btn ghost" id="menu">Load the menu from the website</button>`}
-      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th>On sale</th></tr></thead><tbody>
-      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
+      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th class="r">Extra 30 min</th><th>On sale</th></tr></thead><tbody>
+      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td class="r"><input aria-label="Price of 30 extra minutes on ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${ext30Of(s)}" data-f="ext30" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
       </tbody></table></div>
       <form class="row" id="addsvc" style="margin-top:12px"><div><label for="sn">New service</label><input id="sn" required maxlength="80"></div><div><label for="sp">Price</label><input id="sp" type="number" min="0" required></div><div><label for="sg">Group</label><input id="sg" maxlength="40" placeholder="One hour"></div><button class="btn">Add</button></form></div>
     <div class="card"><h2>Gift certificates</h2><p class="muted n">${gifts.filter(g => g.status === "active").length} active · ${gifts.filter(g => g.status === "used").length} used</p>
@@ -751,7 +754,7 @@ async function settingsView() {
 // so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
 async function refresh() {
   if (document.hidden || !me) return;
-  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => isExt(a) - isExt(b) || a.price - b.price); pos = p; stats(); return paint(); }
+  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
   if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
   if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
 }

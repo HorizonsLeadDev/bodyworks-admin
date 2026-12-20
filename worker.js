@@ -39,6 +39,10 @@ const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
 // How long a service takes, for "Busy until" on the POS. The owner can set minutes per service in Settings.
+// Price of 30 extra minutes on a massage (Marco, 2026-12-20): Swedish 250, aromatherapy 275, specialties 350, up to 2.5 hours in all.
+// The owner can set another price (or 0 for none) per service in Settings.
+export const MAX_MINS = 150;
+export const ext30Of = s => s.ext30 != null && s.ext30 !== "" ? +s.ext30 || 0 : /swedish/i.test(s.name) ? 250 : /aroma/i.test(s.name) ? 275 : /ventosa|hot stone|herbal/i.test(s.name) ? 350 : 0;
 export const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90);
 export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
 
@@ -102,7 +106,7 @@ async function api(req, env, me, col, id, sub, url) {
     const day = businessDay();
     return json({
       day,
-      services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s) })),
+      services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s), ext30: ext30Of(s) })),
       // Massages started but not paid yet, oldest first. A therapist is busy until start + service time.
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
@@ -124,7 +128,10 @@ async function api(req, env, me, col, id, sub, url) {
       if (!isTherapist(th)) return "Pick a therapist";
       const disc = ["senior", "pwd"].includes(it.disc) ? it.disc : "", idNo = str(it.idNo, 30), customer = str(it.customer, 60);
       if (disc && !idNo) return "Enter the senior or PWD ID number";
-      items.push({ svc, th, disc, idNo, customer, sid: str(it.service, 64), tid: str(it.therapist, 64) });
+      // Extra time (30 or 60 minutes) on a massage, priced from that massage
+      const ext = [30, 60].includes(+it.ext) ? +it.ext : 0;
+      if (ext && !ext30Of(svc)) return `${svc.name} can't be extended`;
+      items.push({ svc, th, disc, idNo, customer, ext, sid: str(it.service, 64), tid: str(it.therapist, 64) });
     }
     return items;
   };
@@ -138,11 +145,14 @@ async function api(req, env, me, col, id, sub, url) {
       items: items.map(({ svc, th, disc, idNo, customer, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(customer && { customer }), ...(disc && { disc, idNo }) })) });
     return json({ id: oid }, 201);
   }
-  // Add time to a started massage (30 min, 1 hour, or both): an extension service for the same person and therapist
+  // Add time to a started massage: 30 or 60 minutes more for one person, as often as needed up to 2.5 hours
   if (col === "open" && method === "POST" && id && sub === "extend") {
-    const o = await get(env, "open", id), d = await body(), it = o?.items[+d.item], svc = await get(env, "services", str(d.service, 64));
-    if (!it || !svc || svc.active === false) return fail("Massage or extension not found", 404);
-    o.items.push({ service: str(d.service, 64), therapist: it.therapist, name: svc.name, who: it.who, mins: minsOf(svc), ext: true, ...(it.customer && { customer: it.customer }), ...(it.disc && { disc: it.disc, idNo: it.idNo }) });
+    const o = await get(env, "open", id), d = await body(), i = +d.item, it = o?.items[i], mins = [30, 60].includes(+d.mins) ? +d.mins : 0;
+    if (!it || it.ext || !mins) return fail("Massage not found", 404);
+    const svc = await get(env, "services", it.service);
+    if (!svc || !ext30Of(svc)) return fail(`${it.name} can't be extended`, 400);
+    if (it.mins + o.items.filter(x => x.of === i).reduce((a, x) => a + x.mins, 0) + mins > MAX_MINS) return fail("That's more than 2.5 hours", 400);
+    o.items.push({ service: it.service, therapist: it.therapist, name: `${it.name} +${mins === 30 ? "30 min" : "1 hour"}`, who: it.who, mins, ext: mins, of: i, ...(it.customer && { customer: it.customer }), ...(it.disc && { disc: it.disc, idNo: it.idNo }) });
     await put(env, "open", id, o); return ok();
   }
   // Cancelling a started massage keeps a copy for the owner, so a massage can't disappear without a trace
@@ -169,12 +179,15 @@ async function api(req, env, me, col, id, sub, url) {
     // Paying for a massage that was started keeps its start time, for the owner's sales list
     const o = d.open ? await get(env, "open", str(d.open, 64)) : null, started = o?.start || "";
     // Paid for something other than what was started (another service, therapist or a discount added): the owner sees what it started as
-    const key = l => l.map(x => [x.service, x.therapist, x.disc || ""].join("|")).sort().join(",");
-    const startedAs = o && key(o.items) !== key(items.map(x => ({ service: x.sid, therapist: x.tid, disc: x.disc }))) ? o.items.map(x => `${x.name} (${x.who}${x.disc ? ", " + x.disc : ""})`).join(", ") : "";
-    for (const [i, { svc, th, disc, idNo, customer }] of items.entries()) {
-      const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
+    const key = l => l.map(x => [x.service, x.therapist, x.disc || "", x.ext || ""].join("|")).sort().join(",");
+    const startedAs = o && key(o.items) !== key(items.map(x => ({ service: x.sid, therapist: x.tid, disc: x.disc, ext: x.ext }))) ? o.items.map(x => `${x.name} (${x.who}${x.disc ? ", " + x.disc : ""})`).join(", ") : "";
+    // Extra time is folded into its massage: one sale per customer, so customer counts stay right
+    const sold = [];
+    for (const x of items) { const m = x.ext && sold.findLast(y => y.sid === x.sid && y.tid === x.tid); if (m) m.extra = (m.extra || 0) + x.ext; else if (x.ext) return fail("Extra time needs its massage", 400); else sold.push({ ...x }); }
+    for (const [i, { svc, th, disc, idNo, customer, extra }] of sold.entries()) {
+      const sid = crypto.randomUUID(), list = (Number(svc.price) || 0) + (extra ? ext30Of(svc) * extra / 30 : 0), price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(customer && { customer }), ...(disc && { list, disc, idNo }) });
+      await put(env, "sales", sid, { day, at, order, service: extra ? `${svc.name} +${extra % 60 ? (extra > 60 ? Math.floor(extra / 60) + "h " : "") + extra % 60 + " min" : extra / 60 + (extra > 60 ? " hours" : " hour")}` : svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(customer && { customer }), ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     // Paying for a massage that was started: it is no longer in progress
