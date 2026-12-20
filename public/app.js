@@ -143,7 +143,7 @@ async function todayView(quiet) {
   ].sort((x, z) => x[0] < z[0] ? 1 : -1);
 
   // Right now: massages started and not paid yet
-  const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
+  const busy = new Set(), live = p.open.flatMap(o => { const e = endsOf(o), endOf = t => Math.max(...e.filter((_, i) => o.items[i].therapist === t)); return o.items.filter(it => !it.ext).map(it => { busy.add(it.who); const end = endOf(it.therapist); return { ...it, end, done: now >= end }; }); });
   const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && (!inToday || inToday.includes(n)));
 
   // One line per order; tap to see the details
@@ -228,16 +228,19 @@ async function expenseView(step = 1, pick = {}) {
 // Landscape tablet: choices on the left, the order on the right. A massage is started when it begins
 // (so the therapist shows as busy) and paid at the end; a sale can also be recorded straight away.
 let pos, pick = {}, order = [], openId = null, cashIn = null;
+// When each person in a started order finishes: a therapist's items run one after another (a massage, then its extensions)
+const endsOf = o => { const t = {}; return o.items.map(it => Date.parse(o.start) + (t[it.therapist] = (t[it.therapist] || 0) + it.mins) * 6e4); };
+const isExt = s => /extension|extend|add.?on/i.test(s.name + " " + (s.group || ""));
 const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90); // same default as the server
 const clock = t => new Date(t).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 // When each therapist is free again: start of their in-progress massage plus its length
 function busy() {
   const b = {};
-  for (const o of pos.open) for (const it of o.items) b[it.therapist] = Math.max(b[it.therapist] || 0, Date.parse(o.start) + it.mins * 60e3);
+  for (const o of pos.open) endsOf(o).forEach((e, i) => b[o.items[i].therapist] = Math.max(b[o.items[i].therapist] || 0, e));
   return b;
 }
 async function posView() {
-  pos = await api("GET", "pos"); pos.services.sort((a, b) => a.price - b.price);
+  pos = await api("GET", "pos"); pos.services.sort((a, b) => isExt(a) - isExt(b) || a.price - b.price);
   stats();
   const groups = [...new Set(pos.services.map(s => s.group))];
   $("#main").innerHTML = `<div class="posgrid"><section class="posleft">
@@ -252,6 +255,7 @@ async function posView() {
   </section>
   <aside class="panel" aria-label="This order">
     <div class="phead"><h2 id="ptitle">This order</h2><button class="link dark" id="clear" hidden>Clear</button></div>
+    <div id="addtime"></div>
     <ul class="lines" id="lines"></ul>
     <button class="addbtn" id="more">＋ Add</button>
     <div id="namebox"><label for="cname">Customer name <span class="muted">(if they give it)</span></label><input id="cname" autocomplete="off" maxlength="60"></div>
@@ -281,6 +285,9 @@ async function posView() {
     if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = $("#cname").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
     const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
+    const ex = e.target.closest("[data-ext]"); if (ex && openId) { ex.disabled = true; const id = openId;
+      try { await api("POST", `open/${id}/extend`, { item: +ex.dataset.item, service: ex.dataset.ext }); pos = { ...pos, open: (await api("GET", "pos")).open }; loadOpen(pos.open.find(v => v.id === id)); }
+      catch (err) { $("#pmsg").textContent = err.message; ex.disabled = false; } return; }
     // Tapping a booking fills in its service, therapist and name
     const bk = e.target.closest("[data-book]"); if (bk) { const r = pos.reservations.find(v => v.id === bk.dataset.book); if (!r) return;
       if (!svcOf(r.service)) return; reset();
@@ -325,8 +332,8 @@ function paint() {
   // In progress: who is with a customer, and since when
   const now = Date.now();
   $("#inprog").innerHTML = pos.open.length ? `<h2 class="stp"><span class="num busyn">${pos.open.length}</span>In progress</h2><div class="inprog">${pos.open.map(o => {
-    const end = Math.max(...o.items.map(it => Date.parse(o.start) + it.mins * 60e3)), done = end <= now;
-    return `<button class="ip${o.id === openId ? " on" : ""}${done ? " due" : ""}" data-open="${esc(o.id)}"><b>${o.items.map(it => esc(it.who)).join(", ")}</b><span>${o.items.map(it => esc(it.name)).join(", ")}</span>
+    const end = Math.max(...endsOf(o)), done = end <= now;
+    return `<button class="ip${o.id === openId ? " on" : ""}${done ? " due" : ""}" data-open="${esc(o.id)}"><b>${[...new Set(o.items.map(it => it.who))].map(esc).join(", ")}</b><span>${o.items.filter(it => !it.ext).map(it => esc(it.name)).join(", ")}${o.items.some(it => it.ext) ? " + extra time" : ""}</span>
       <small>${done ? `Finished ${clock(end)} · tap to pay` : `Started ${clock(o.start)} · until ${clock(end)}`}</small></button>`; }).join("")}</div>` : "";
   const b = busy();
   $("#ths").innerHTML = pos.therapists.map(t => { const until = b[t.id], on = pick.therapist === t.id;
@@ -336,6 +343,9 @@ function paint() {
   const half = pick.service && !pick.therapist, list = items(), total = totalOf(), needId = pick.disc && !$("#idno").value.trim();
   const o = openId && pos.open.find(v => v.id === openId);
   $("#ptitle").textContent = o ? `Started ${clock(o.start)}` : "This order";
+  // Add time: the customer wants 30 minutes or an hour more; tap again to add more (30 + 30, 60 + 30)
+  const exts = pos.services.filter(isExt), base = o ? o.items.map((it, i) => [it, i]).filter(([it]) => !it.ext) : [];
+  $("#addtime").innerHTML = o && exts.length ? `<p class="plabel">Add time</p>${base.map(([it, i]) => `<div class="prow"><span>${esc(it.customer || it.who)}</span><span class="tog">${exts.map(x => `<button data-ext="${esc(x.id)}" data-item="${i}">＋ ${esc(x.name.replace(/extension|extend|add.?on/i, "").trim() || x.name)}</button>`).join("")}</span></div>`).join("")}` : "";
   $("#clear").hidden = !openId && !list.length && !pick.service; $("#clear").textContent = openId ? "Cancel massage" : "Clear";
   $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${it.customer ? esc(it.customer) + " · " : ""}${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
     half ? `<li class="next"><div class="grow"><b>${esc(svcOf(pick.service).name)}</b><small>Pick a therapist</small></div><b class="n">${peso(svcOf(pick.service).price)}</b><button class="x" data-drop="${order.length}" aria-label="Take out">✕</button></li>` : ""].join("")
@@ -741,7 +751,7 @@ async function settingsView() {
 // so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
 async function refresh() {
   if (document.hidden || !me) return;
-  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
+  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => isExt(a) - isExt(b) || a.price - b.price); pos = p; stats(); return paint(); }
   if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
   if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
 }

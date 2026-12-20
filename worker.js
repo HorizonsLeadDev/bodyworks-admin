@@ -138,6 +138,13 @@ async function api(req, env, me, col, id, sub, url) {
       items: items.map(({ svc, th, disc, idNo, customer, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(customer && { customer }), ...(disc && { disc, idNo }) })) });
     return json({ id: oid }, 201);
   }
+  // Add time to a started massage (30 min, 1 hour, or both): an extension service for the same person and therapist
+  if (col === "open" && method === "POST" && id && sub === "extend") {
+    const o = await get(env, "open", id), d = await body(), it = o?.items[+d.item], svc = await get(env, "services", str(d.service, 64));
+    if (!it || !svc || svc.active === false) return fail("Massage or extension not found", 404);
+    o.items.push({ service: str(d.service, 64), therapist: it.therapist, name: svc.name, who: it.who, mins: minsOf(svc), ext: true, ...(it.customer && { customer: it.customer }), ...(it.disc && { disc: it.disc, idNo: it.idNo }) });
+    await put(env, "open", id, o); return ok();
+  }
   // Cancelling a started massage keeps a copy for the owner, so a massage can't disappear without a trace
   if (col === "open" && method === "DELETE" && id) {
     const o = await get(env, "open", id);
