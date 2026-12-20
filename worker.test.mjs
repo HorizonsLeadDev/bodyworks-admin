@@ -97,9 +97,11 @@ assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", the
 const sen = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior", idNo: "SC-12345" }], pay: "cash" })).json();
 const senSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === sen.id);
 assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [400, 500, 160, "senior", "SC-12345"]);
-assert.equal(await st("POST", `sales/${sen.id}/void`, cash, {}), 204); // keep the rest of the test's totals unchanged
+assert.equal(await st("POST", `sales/${sen.id}/void`, cash, {}), 400); // the cashier must say why
+assert.equal(await st("POST", `sales/${sen.id}/void`, cash, { reason: "Wrong service" }), 204); // keep the rest of the test's totals unchanged
 const today = (await get("pos", cash)).sales;
 assert.equal(today.length, 6); // includes the voided senior sale
+assert.equal(sql.prepare("SELECT json_extract(data, '$.voidReason') r FROM docs WHERE id = ?").get(sen.id).r, "Wrong service");
 assert.equal(today.filter(s => s.order === couple.order).length, 2);
 assert.ok(today.every(s => !("commission" in s)));
 
@@ -113,10 +115,10 @@ assert.equal(await st("PUT", "attendance/2026-01-05", boss, { day: "2026-01-05",
 assert.equal((await get("report?from=2026-01-05&to=2026-01-05", boss)).pay[0].allowance, 150);
 
 // Void frees the gift certificate; the cashier can't void another day's sale
-assert.equal(await st("POST", `sales/${s3}/void`, cash, {}), 204);
+assert.equal(await st("POST", `sales/${s3}/void`, cash, { reason: "Customer left" }), 204);
 assert.equal((await get("gifts", boss))[0].status, "active");
 sql.prepare("UPDATE docs SET data = json_set(data, '$.day', '2026-01-01') WHERE id = ?").run(s1);
-assert.equal(await st("POST", `sales/${s1}/void`, cash, {}), 403);
+assert.equal(await st("POST", `sales/${s1}/void`, cash, { reason: "x" }), 403);
 assert.equal(await st("POST", `sales/${s1}/void`, boss, {}), 204);
 // Start a massage, then pay at the end: in progress until paid, with the service time for "Busy until"
 assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "cy" }] }), 400);

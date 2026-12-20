@@ -176,11 +176,12 @@ async function api(req, env, me, col, id, sub, url) {
   }
   // Void instead of delete, so the owner still sees it. The cashier can only void today's sales.
   if (col === "sales" && method === "POST" && id && sub === "void") {
-    const s = await get(env, "sales", id);
+    const s = await get(env, "sales", id), reason = str((await body()).reason, 100);
     if (!s) return fail("Not found", 404);
+    if (!owner && !reason) return fail("Type why it is voided", 400);
     if (!owner && s.day !== businessDay()) return fail("Only today's sales can be voided", 403);
     if (s.void) return ok();
-    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidAt: new Date().toISOString() });
+    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidReason: reason, voidAt: new Date().toISOString() });
     if (s.gift) { const g = await get(env, "gifts", s.gift); if (g?.sale === id) await put(env, "gifts", s.gift, { ...g, status: "active", usedOn: "", sale: "" }); }
     return ok();
   }
