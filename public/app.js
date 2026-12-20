@@ -119,17 +119,20 @@ function login() {
 
 // ---------- Owner: Today ----------
 // Three big numbers, anything that needs a look, who is busy right now, and one line per sale (tap for details)
-let dayPick = 0; // 0 = today, 1 = yesterday, for the sales list
+// The sales record keeps every day; Lola can page back to any day from when the record began (Marco, Dec 20 2026)
+const RECORD_FROM = "2026-12-20";
+let recDay = null; // the day shown in the sales record; null = today
 async function todayView(quiet) {
-  const d = bizDay(), y = bizDay(1);
+  const d = bizDay(), rd = recDay && recDay < d ? recDay : d;
   if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
   // Everyone is paid on Sunday for the week Monday to Sunday
   const mon = addD(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addD(mon, 6), payday = d === sun;
-  const [t, yd, wk, p] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${y}&to=${y}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos")]);
+  const [t, wk, p] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos")]);
+  const r = rd === d ? t : await api("GET", `report?from=${rd}&to=${rd}`);
   const sum = r => { const live = r.sales.filter(s => !s.void), add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
     const sales = add(live, "price") + add(r.history, "sales"), spent = add(r.expenses, "amount"), staff = add(r.pay, "total");
     return { sales, people: live.length + add(r.history, "clients"), spent, staff, left: sales - spent - staff, by: k => add(live.filter(s => s.pay === k), "price") }; };
-  const a = sum(t), r = dayPick ? yd : t, rs = sum(r), now = Date.now();
+  const a = sum(t), rs = sum(r), now = Date.now();
 
   // Needs a look: voided sales, cancelled massages and sales paid differently than started
   const look = [
@@ -145,8 +148,8 @@ async function todayView(quiet) {
   // One line per order; tap to see the details
   const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
   const saleLine = l => { const s = l[0], v = l.every(x => x.void), total = l.reduce((a, x) => a + x.price, 0);
-    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b> · ${esc([...new Set(l.map(x => x.therapist))].join(", "))}${l.some(x => x.disc) ? ` <span class="tag">${l.find(x => x.disc).disc === "pwd" ? "PWD" : "Senior"}</span>` : ""}</span><span class="amt n">${peso(total)}<small>${v ? "voided" : PAY[s.pay]}</small></span></summary>
-      <div class="more">${l.map(x => `<div>${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]}${x.disc ? ` · ${x.disc === "pwd" ? "PWD" : "Senior"} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}${s.start ? `<div class="muted">Started ${clock(s.start)}, paid ${clock(s.at)}</div>` : ""}</div></details>`; };
+    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b> · ${esc([...new Set(l.map(x => x.therapist))].join(", "))}${l.some(x => x.customer) ? `<small>${esc(l.map(x => x.customer).filter(Boolean).join(", "))}</small>` : ""}${l.some(x => x.disc) ? ` <span class="tag">${l.find(x => x.disc).disc === "pwd" ? "PWD" : "Senior"}</span>` : ""}</span><span class="amt n">${peso(total)}<small>${v ? "voided" : PAY[s.pay]}</small></span></summary>
+      <div class="more">${l.map(x => `<div>${x.customer ? `<b>${esc(x.customer)}</b> · ` : ""}${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]} · commission ${peso(x.commission || 0)}${x.disc ? ` · ${x.disc === "pwd" ? "PWD" : "Senior"} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}<div class="muted">${s.start ? `Time in ${clock(s.start)} · time out ${clock(s.at)}` : `Paid ${clock(s.at)}`}</div></div></details>`; };
 
   $("#main").innerHTML = `
     <p class="hello">${longDate(d)}<small class="muted">Updated ${clock(now)} · refreshes by itself</small></p>
@@ -161,12 +164,16 @@ async function todayView(quiet) {
         <p class="muted small">GCash ${peso(a.by("gcash"))} · Card ${peso(a.by("card"))}</p></section>
       <section class="card now"><h2>Right now</h2>${live.length || free.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
     </div>
-    <section class="card sl2"><div class="slhead"><h2>Sales</h2><div class="seg" role="group" aria-label="Day"><button type="button" data-dp="0" aria-pressed="${!dayPick}">Today</button><button type="button" data-dp="1" aria-pressed="${!!dayPick}">Yesterday</button></div></div>
-      ${orders.length ? orders.map(saleLine).join("") + `<div class="foot"><span>${r.sales.filter(s => !s.void).length} customers</span><span class="n">${peso(rs.sales)}</span></div>` : `<p class="muted">No sales ${dayPick ? "yesterday" : "yet today"}.</p>`}</section>
+    <section class="card sl2" id="record"><div class="slhead"><h2>Sales record</h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
+      <p class="rdname">${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</p>
+      ${orders.length ? orders.map(saleLine).join("") + `<div class="foot"><span>${r.sales.filter(s => !s.void).length} customers</span><span class="n">${peso(rs.sales)}</span></div>
+      <p class="muted small rsum">Cash ${peso(rs.by("cash"))} · GCash ${peso(rs.by("gcash"))} · Card ${peso(rs.by("card"))} · Commissions ${peso(r.sales.filter(s => !s.void).reduce((a, s) => a + (s.commission || 0), 0))}${r.expenses.length ? ` · Expenses ${peso(r.expenses.reduce((a, e) => a + (+e.amount || 0), 0))}` : ""}</p>` : `<p class="muted">No sales ${rd === d ? "yet today" : "this day"}.</p>`}</section>
     <div class="split"><button class="btn huge" id="addexp">＋ Add an expense</button>
     <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>`;
   $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
-  $("#main").onclick = e => { const x = e.target.closest("[data-dp]"); if (x) { dayPick = +x.dataset.dp; todayView(true); } };
+  const go = day => { recDay = day < RECORD_FROM ? RECORD_FROM : day > d ? d : day; todayView(true).then(() => $("#record").scrollIntoView({ block: "start" })); };
+  $("#main").onclick = e => { const x = e.target.closest("[data-rd]"); if (x) go(addD(rd, +x.dataset.rd)); };
+  $("#rdpick").onchange = e => e.target.value && go(e.target.value);
 }
 
 // Reports and Settings are Marco's, so they sit behind More and keep Lola's tabs to four
@@ -245,6 +252,7 @@ async function posView() {
     <div class="phead"><h2 id="ptitle">This order</h2><button class="link dark" id="clear" hidden>Clear</button></div>
     <ul class="lines" id="lines"></ul>
     <button class="addbtn" id="more">＋ Add</button>
+    <div id="namebox"><label for="cname">Customer name <span class="muted">(if they give it)</span></label><input id="cname" autocomplete="off" maxlength="60"></div>
     <div class="prow"><span>Discount</span><span class="tog" role="group" aria-label="Discount">${Object.entries({ "": "None", senior: "Senior", pwd: "PWD" }).map(([k, l]) => `<button data-k="disc" data-v="${k}">${l}</button>`).join("")}</span></div>
     <div id="idbox" hidden><label for="idno">Senior or PWD ID number</label><input id="idno" autocomplete="off" maxlength="30"></div>
     <div class="prow"><span>Where</span><span class="tog" role="group" aria-label="Where">${Object.entries(WHERE).map(([k, l]) => `<button data-k="where" data-v="${k}">${l.replace(" service", "")}</button>`).join("")}</span></div>
@@ -268,7 +276,7 @@ async function posView() {
       return;
     }
     const q = e.target.closest("[data-cash]"); if (q) { cashIn = +q.dataset.cash; $("#cashin").value = ""; return paint(); }
-    if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
+    if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = $("#cname").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
     const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
     if (e.target.closest("#clear")) {
@@ -278,20 +286,20 @@ async function posView() {
     if (e.target.closest("#startbtn")) return startMassage();
     if (e.target.closest("#sell")) return sell();
   };
-  $("#gift").oninput = $("#idno").oninput = paint;
+  $("#gift").oninput = $("#idno").oninput = $("#cname").oninput = paint;
   reset();
 }
-function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = ""; $("#pmsg").textContent = ""; paint(); }
+function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = $("#cname").value = ""; $("#pmsg").textContent = ""; paint(); }
 // Paying at the end for a massage that was started
 function loadOpen(o) {
   if (!o) return;
   reset(); openId = o.id; pick.where = o.where || "shop";
-  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, disc, idNo }) => ({ service, therapist, ...(disc && { disc, idNo }) }));
+  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, customer, disc, idNo }) => ({ service, therapist, ...(customer && { customer }), ...(disc && { disc, idNo }) }));
   paint(); $(".panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 const svcOf = id => pos.services.find(s => s.id === id), thOf = id => pos.therapists.find(t => t.id === id);
 // What will be saved: the services already added, plus the one being picked if it has a therapist
-const cur = () => ({ service: pick.service, therapist: pick.therapist, ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
+const cur = () => ({ service: pick.service, therapist: pick.therapist, ...($("#cname").value.trim() && { customer: $("#cname").value.trim() }), ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
 const items = () => [...order, ...(pick.service && pick.therapist ? [cur()] : [])];
 const priceOf = it => it.disc ? Math.round(svcOf(it.service).price * 0.8) : svcOf(it.service).price; // same 20% as the server
 const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
@@ -312,7 +320,7 @@ function paint() {
   const o = openId && pos.open.find(v => v.id === openId);
   $("#ptitle").textContent = o ? `Started ${clock(o.start)}` : "This order";
   $("#clear").hidden = !openId && !list.length && !pick.service; $("#clear").textContent = openId ? "Cancel massage" : "Clear";
-  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
+  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${it.customer ? esc(it.customer) + " · " : ""}${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
     half ? `<li class="next"><div class="grow"><b>${esc(svcOf(pick.service).name)}</b><small>Pick a therapist</small></div><b class="n">${peso(svcOf(pick.service).price)}</b><button class="x" data-drop="${order.length}" aria-label="Take out">✕</button></li>` : ""].join("")
     || `<li class="empty">Pick a service and a therapist.</li>`;
   $("#more").disabled = !(pick.service && pick.therapist) || needId;
@@ -386,7 +394,7 @@ async function salesView() {
     <div class="scols"><div class="card"><h2>Sales, newest first</h2>${!orders.length ? `<p class="muted">No sales yet today.</p>` : `<ul class="list srows">${orders.map(l => {
       const s = l[0], v = l.every(x => x.void), names = [...new Set(l.map(x => x.service))], tags = [l.length > 1 && `${l.length} people`, ...new Set(l.map(x => x.disc && DISC[x.disc])), s.where === "outbound" && "Outbound"].filter(Boolean);
       return `<li class="${v ? "void" : ""}"><span class="t n">${clock(s.at)}</span><div class="grow"><b>${esc(names.length === 1 && l.length > 1 ? `${names[0]} ×${l.length}` : names.join(", "))}</b>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}
-        <small>${esc([...new Set(l.map(x => x.therapist))].join(", "))} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${v ? " · voided" : ""}</small></div><b class="n amt">${peso(sum(l))}</b>
+        <small>${l.some(x => x.customer) ? esc(l.map(x => x.customer).filter(Boolean).join(", ")) + " · " : ""}${esc([...new Set(l.map(x => x.therapist))].join(", "))} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${v ? " · voided" : ""}</small></div><b class="n amt">${peso(sum(l))}</b>
         ${v ? "<span></span>" : `<button class="btn danger small" data-void="${l.filter(x => !x.void).map(x => x.id).join(",")}" aria-label="Void ${esc(names.join(", "))}">Void</button>`}</li>`; }).join("")}</ul>`}</div>
     <div class="card"><h2>Customers per therapist</h2>${Object.keys(per).length ? `<ul class="list">${Object.entries(per).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<li><span class="grow">${esc(n)}</span><b class="n">${c}</b></li>`).join("")}</ul>` : `<p class="muted">None yet.</p>`}
       <p class="muted small">Voided sales are left out of every total.</p></div></div></div>`;
