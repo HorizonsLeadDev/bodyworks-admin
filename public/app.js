@@ -731,8 +731,15 @@ async function settingsView() {
     settingsView(); };
 }
 
-// The owner's Today screen refreshes itself every minute and when she comes back to the app, so new sales show without reloading
-setInterval(() => tab === "today" && !document.hidden && todayView(true), 60e3);
-document.addEventListener("visibilitychange", () => tab === "today" && !document.hidden && todayView(true));
+// Every screen that shows shared data fetches it again every 30 seconds and when the app comes back to the front,
+// so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
+async function refresh() {
+  if (document.hidden || !me) return;
+  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
+  if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
+  if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
+}
+setInterval(() => refresh().catch(() => {}), 30e3);
+document.addEventListener("visibilitychange", () => refresh().catch(() => {}));
 
 start();
