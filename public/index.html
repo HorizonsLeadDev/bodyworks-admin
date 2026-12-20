@@ -97,8 +97,6 @@ svg.chart line{stroke:var(--line)}
 .btn.wide{width:100%}
 /* The owner's screens: bigger everything */
 body.big{font-size:20px}
-/* Owner on a tablet: the whole page is drawn bigger, so it reads like an app, not a desktop page */
-@media (pointer:coarse) and (min-width:900px){body.big{zoom:1.15}}
 body.big .top{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:16px}
 body.big nav.tabs{top:73px}
 body.big nav.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:8px max(4px,calc((100% - 960px)/2))}
