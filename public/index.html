@@ -229,11 +229,12 @@ body.pos main{max-width:none;padding:0;margin:0;width:100%}
 .addbtn{margin:10px 0 4px;border:1.5px dashed var(--teal);color:var(--teal);background:none;border-radius:10px;min-height:48px;font-weight:700;cursor:pointer}
 .addbtn:disabled{opacity:.4;cursor:not-allowed}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
+.tog.hrs button{padding:6px 10px;line-height:1.15}.tog.hrs small{display:block;font-weight:400;font-size:.8rem;color:var(--muted)}.tog.hrs button[aria-pressed=true] small{color:var(--teal)}
+.hsel{display:block;margin-top:6px;min-height:36px;padding:4px 8px;font-size:.85rem;border:1.5px solid var(--line);border-radius:8px;background:#fff}
 .tog{display:flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden}
 .tog button{border:0;background:#fff;padding:8px 12px;font-weight:600;font-size:.9rem;min-height:40px;cursor:pointer}
 .tog button+button{border-left:1.5px solid var(--line)}
 .tog button[aria-pressed=true]{background:var(--teal-soft);color:var(--teal)}
-.tog button:disabled{opacity:.35;cursor:not-allowed}
 .plabel{font-weight:600;margin:6px 0 6px}
 .pays{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pays .pick{min-height:50px;align-items:center;font-weight:600}

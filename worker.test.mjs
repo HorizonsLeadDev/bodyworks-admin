@@ -92,11 +92,11 @@ assert.equal(await st("POST", "sales", cash, { items: [], pay: "cash" }), 400);
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "cy" }], pay: "cash" }), 400);
 const couple = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "bea" }], pay: "card" })).json();
 assert.equal(couple.ids.length, 2);
-// Senior/PWD: 20% off, ID number required, commission on the discounted price
+// Senior/PWD: 10% off, ID number required, commission on the discounted price
 assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior" }], pay: "cash" }), 400);
 const sen = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea", disc: "senior", idNo: "SC-12345" }], pay: "cash" })).json();
 const senSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === sen.id);
-assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [400, 500, 160, "senior", "SC-12345"]);
+assert.deepEqual([senSale.price, senSale.list, senSale.commission, senSale.disc, senSale.idNo], [450, 500, 180, "senior", "SC-12345"]);
 assert.equal(await st("POST", `sales/${sen.id}/void`, cash, {}), 400); // the cashier must say why
 assert.equal(await st("POST", `sales/${sen.id}/void`, cash, { reason: "Wrong service" }), 204); // keep the rest of the test's totals unchanged
 const today = (await get("pos", cash)).sales;
@@ -137,21 +137,22 @@ assert.deepEqual((await get("pos", cash)).open, []);
 assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE col = 'sales' AND json_extract(data, '$.start') IS NOT NULL").all().length, 1); // keeps when it started
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
-// Add time to a started massage: priced from the massage (Swedish 250 per 30 min), up to 2.5 hours, paid with it
-const opE = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", customer: "Mrs. Go" }] })).json()).id;
-for (const mins of [30, 30]) assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, mins }), 204);
-assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 0, mins: 30 }), 400); // past 2.5 hours
-assert.equal(await st("POST", `open/${opE}/extend`, cash, { item: 1, mins: 30 }), 404); // an extension can't be extended
-const ext = (await get("pos", cash)).open.find(o => o.id === opE);
-assert.deepEqual(ext.items.map(i => [i.name, i.who, i.mins, i.customer, i.ext || 0]), [["Swedish massage", "Ana", 90, "Mrs. Go", 0], ["Swedish massage +30 min", "Ana", 30, "Mrs. Go", 30], ["Swedish massage +30 min", "Ana", 30, "Mrs. Go", 30]]);
-assert.equal(await st("DELETE", "open/" + opE, cash), 204);
-const paidExt = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana" }, { service: "swedish", therapist: "ana", ext: 60 }], pay: "cash" })).json();
-assert.deepEqual((await get("pos", cash)).sales.filter(s => s.order === paidExt.order).map(s => [s.service, s.price]), [["Swedish massage +1 hour", 1000]]); // one customer, one sale
-const p90 = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", disc: "senior", idNo: "S1" }, { service: "swedish", therapist: "ana", ext: 60, disc: "senior", idNo: "S1" }, { service: "swedish", therapist: "ana", ext: 30, disc: "senior", idNo: "S1" }], pay: "cash" })).json();
-assert.deepEqual((await get("pos", cash)).sales.filter(s => s.order === p90.order).map(s => [s.service, s.price]), [["Swedish massage +1h 30 min", 1000]]); // 1250 less 20%
-for (const id of p90.ids) assert.equal(await st("POST", `sales/${id}/void`, cash, { reason: "test" }), 204);
-assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30 }], pay: "cash" }), 400);
-for (const id of paidExt.ids) assert.equal(await st("POST", `sales/${id}/void`, cash, { reason: "test" }), 204);
+// Longer massages: Swedish +30 min costs 250, up to 2.5 hours; a started one can be made longer, and is paid at that length
+assert.equal(await st("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 90 }] }), 400); // 1.5 h + 1.5 h is too long
+const opL = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30 }] })).json()).id;
+assert.equal((await get("pos", cash)).open.find(o => o.id === opL).items[0].mins, 120);
+assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 60 }), 204);
+assert.equal(await st("POST", `open/${opL}/hours`, cash, { item: 0, ext: 90 }), 400);
+const lo = (await get("pos", cash)).open.find(o => o.id === opL);
+assert.deepEqual([lo.items[0].mins, lo.items[0].ext], [150, 60]);
+const long = await (await raw("POST", "sales", cash, { items: lo.items, pay: "cash", open: opL })).json();
+const longSale = (await get(`report?from=${businessDay()}&to=${businessDay()}`, boss)).sales.find(s => s.id === long.id);
+assert.deepEqual([longSale.service, longSale.price, longSale.startedAs || ""], ["Swedish massage · 2.5 hrs", 1000, ""]);
+assert.equal(await st("POST", `sales/${long.id}/void`, cash, { reason: "test" }), 204);
+// Student: 5% off on the longer price, ID needed
+const stu = await (await raw("POST", "sales", cash, { items: [{ service: "swedish", therapist: "ana", ext: 30, disc: "student", idNo: "USC-1" }], pay: "cash" })).json();
+assert.equal((await get("pos", cash)).sales.find(s => s.id === stu.id).price, 713); // 750 less 5%
+assert.equal(await st("POST", `sales/${stu.id}/void`, cash, { reason: "test" }), 204);
 assert.deepEqual((await get("pos", cash)).open, []);
 // A cancelled massage stays on the owner's report, with who cancelled it
 assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.filter(c => c.id === op2).map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);
