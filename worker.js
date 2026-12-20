@@ -200,9 +200,12 @@ async function api(req, env, me, col, id, sub, url) {
   if (col === "reservations" && method === "PUT" && id) {
     const d = await body(), customer = str(d.customer, 60), time = str(d.time, 5), svc = await get(env, "services", str(d.service, 64));
     if (!customer || !isDay(d.day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !svc) return fail("Name, day, time and service required", 400);
-    const th = d.therapist ? await get(env, "employees", str(d.therapist, 64)) : null;
+    // One therapist per person; "" means any therapist for that person
+    const people = Math.min(Math.max(+d.people || 1, 1), 10), ids = (Array.isArray(d.therapists) ? d.therapists : [d.therapist]).slice(0, people), therapists = [];
+    for (const t of ids) { const th = t ? await get(env, "employees", str(t, 64)) : null; therapists.push(isTherapist(th) ? { id: str(t, 64), name: th.name } : null); }
+    const who = therapists.some(Boolean) ? therapists.map(t => t?.name || "any").join(", ") : "";
     await put(env, "reservations", id, { day: d.day, time, customer, phone: str(d.phone, 30), service: str(d.service, 64), serviceName: svc.name, mins: minsOf(svc),
-      ...(isTherapist(th) && { therapist: str(d.therapist, 64), who: th.name }), people: Math.min(Math.max(+d.people || 1, 1), 10), note: str(d.note, 200) });
+      therapists, ...(therapists[0] && { therapist: therapists[0].id }), ...(who && { who }), people, note: str(d.note, 200) });
     return ok();
   }
   if (col === "reservations" && method === "DELETE" && id) { await del(env, "reservations", id); return ok(); }

@@ -283,7 +283,12 @@ async function posView() {
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
     // Tapping a booking fills in its service, therapist and name
     const bk = e.target.closest("[data-book]"); if (bk) { const r = pos.reservations.find(v => v.id === bk.dataset.book); if (!r) return;
-      if (svcOf(r.service)) pick.service = r.service; if (r.therapist && thOf(r.therapist)) pick.therapist = r.therapist; $("#cname").value = r.customer; return paint(); }
+      if (!svcOf(r.service)) return; reset();
+      // A group: each person with a named therapist goes on the order; the rest wait in the picker for the cashier to choose
+      const ts = (r.therapists || [r.therapist ? { id: r.therapist } : null]).map(t => t && thOf(t.id) ? t.id : "");
+      const named = ts.filter(Boolean), open = ts.length - named.length;
+      for (const id of open ? named : named.slice(0, -1)) order.push({ service: r.service, therapist: id, customer: r.customer });
+      pick.service = r.service; if (!open) pick.therapist = named.at(-1); $("#cname").value = r.customer; return paint(); }
     if (e.target.closest("#clear")) {
       if (openId) { if (!confirmTap($("#clear"), "Tap again to cancel it")) return; await api("DELETE", "open/" + openId); return posView(); }
       return reset();
@@ -662,16 +667,21 @@ async function reservationsView() {
       <div class="row2"><div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
         <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div></div>
       <label for="rs">Service</label><select id="rs" required>${svcs.filter(s => s.active !== false).sort((a, b) => a.price - b.price).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${peso(s.price)}</option>`).join("")}</select>
-      <label for="rw">Therapist</label><select id="rw"><option value="">Any therapist</option>${emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out")).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</select>
+      <div id="rws"></div>
       <label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204, prefers strong pressure" autocomplete="off">
       <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save booking</button></form>` : ""}</div>`;
   $("#main").onclick = async e => {
     const b = e.target.closest("[data-day],[data-mv]"); if (b) { rsvDay = b.dataset.day || b.dataset.mv; return reservationsView(); }
     const x = e.target.closest("[data-del]"); if (x && confirmTap(x, "Tap again to remove")) { await api("DELETE", "reservations/" + x.dataset.del); reservationsView(); }
   };
+  // One therapist picker per person, so a couple or group can each have their own
+  const ths = owner && emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
+  const pickers = () => { const n = +$("#rn").value, keep = [...document.querySelectorAll("#rws select")].map(x => x.value);
+    $("#rws").innerHTML = Array.from({ length: n }, (_, i) => `<label for="rw${i}">Therapist${n > 1 ? " for person " + (i + 1) : ""}</label><select id="rw${i}"><option value="">Any therapist</option>${ths.map(t => `<option value="${esc(t.id)}"${keep[i] === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select>`).join(""); };
+  if (owner) { pickers(); $("#rn").onchange = pickers; }
   if (owner) $("#rf").onsubmit = async e => {
     e.preventDefault();
-    try { await api("PUT", "reservations/" + crypto.randomUUID(), { day: sel, time: $("#rt").value, customer: $("#rc").value, phone: $("#rp").value, people: +$("#rn").value, service: $("#rs").value, therapist: $("#rw").value, note: $("#rnote").value });
+    try { await api("PUT", "reservations/" + crypto.randomUUID(), { day: sel, time: $("#rt").value, customer: $("#rc").value, phone: $("#rp").value, people: +$("#rn").value, service: $("#rs").value, therapists: [...document.querySelectorAll("#rws select")].map(x => x.value), note: $("#rnote").value });
       done("Booking saved", `${esc($("#rc").value)} · ${fmt(sel, { month: "short", day: "numeric" })}, ${hhmm($("#rt").value)}`); reservationsView(); }
     catch (err) { $("#rerr").textContent = err.message; }
   };
