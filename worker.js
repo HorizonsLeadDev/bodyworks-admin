@@ -6,7 +6,8 @@
 // A login gives an HttpOnly cookie that lasts 60 days, so the shop phone and the owner's device stay signed in.
 // Changing the cashier password signs out every cashier device.
 
-const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties"]);
+// attendance: one doc per day, { day, names } = who came in. payouts: one per therapist per week, saved when Lola pays them.
+const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties", "attendance", "payouts"]);
 // Employee roles. Only therapists (stay-in, stay-out) show in the POS and earn commission.
 export const ROLES = ["in", "out", "cashier", "misc"];
 const isTherapist = e => e && e.active !== false && (e.role === "in" || e.role === "out");
@@ -41,15 +42,17 @@ export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toIS
 export const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90);
 export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
 
-// Therapist pay for a set of sales: commission, plus the allowance for each day a stay-out therapist worked, minus penalties
-export function pay(sales, penalties, employees) {
+// Therapist pay for a set of sales: commission, plus the allowance for each day a stay-out therapist was in, minus penalties.
+// A day counts as in when the therapist had a customer or was marked in on "Who's in today".
+export function pay(sales, penalties, employees, attendance = []) {
   const out = {};
   const row = name => out[name] ||= { name, clients: 0, sales: 0, commission: 0, days: new Set(), penalties: 0 };
   for (const s of sales) if (!s.void) { const r = row(s.therapist); r.clients++; r.sales += s.price; r.commission += s.commission || 0; r.days.add(s.day); }
   for (const p of penalties) row(p.therapist).penalties += +p.amount || 0;
+  for (const a of attendance) for (const n of a.names || []) if (isTherapist(employees.find(t => t.name === n))) row(n).days.add(a.day);
   return Object.values(out).map(r => {
     const t = employees.find(t => t.name === r.name), allowance = t?.role === "out" ? r.days.size * ALLOWANCE : 0;
-    return { name: r.name, role: t?.role || "in", clients: r.clients, sales: r.sales, commission: r.commission, allowance, penalties: r.penalties, total: r.commission + allowance - r.penalties };
+    return { name: r.name, role: t?.role || "in", days: r.days.size, clients: r.clients, sales: r.sales, commission: r.commission, allowance, penalties: r.penalties, total: r.commission + allowance - r.penalties };
   }).sort((a, b) => b.sales - a.sales);
 }
 
@@ -137,7 +140,12 @@ async function api(req, env, me, col, id, sub, url) {
       items: items.map(({ svc, th, disc, idNo, sid, tid }) => ({ service: sid, therapist: tid, name: svc.name, who: th.name, mins: minsOf(svc), ...(disc && { disc, idNo }) })) });
     return json({ id: oid }, 201);
   }
-  if (col === "open" && method === "DELETE" && id) { await del(env, "open", id); return ok(); }
+  // Cancelling a started massage keeps a copy for the owner, so a massage can't disappear without a trace
+  if (col === "open" && method === "DELETE" && id) {
+    const o = await get(env, "open", id);
+    if (o) { await put(env, "cancelled", id, { ...o, day: businessDay(), at: new Date().toISOString(), by: me.role }); await del(env, "open", id); }
+    return ok();
+  }
 
   if (col === "sales" && method === "POST" && !id) {
     const d = await body(), items = await readItems(d);
@@ -153,10 +161,15 @@ async function api(req, env, me, col, id, sub, url) {
       // ponytail: read-then-write, two phones redeeming the same code in the same second could both pass; fine for one front desk
     }
     const order = crypto.randomUUID(), at = new Date().toISOString(), day = businessDay(), ids = [];
+    // Paying for a massage that was started keeps its start time, for the owner's sales list
+    const o = d.open ? await get(env, "open", str(d.open, 64)) : null, started = o?.start || "";
+    // Paid for something other than what was started (another service, therapist or a discount added): the owner sees what it started as
+    const key = l => l.map(x => [x.service, x.therapist, x.disc || ""].join("|")).sort().join(",");
+    const startedAs = o && key(o.items) !== key(items.map(x => ({ service: x.sid, therapist: x.tid, disc: x.disc }))) ? o.items.map(x => `${x.name} (${x.who}${x.disc ? ", " + x.disc : ""})`).join(", ") : "";
     for (const [i, { svc, th, disc, idNo }] of items.entries()) {
       const sid = crypto.randomUUID(), list = Number(svc.price) || 0, price = disc ? Math.round(list * (1 - DISCOUNT)) : list;
       // The gift code sits on the first item, so voiding that item frees it
-      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(disc && { list, disc, idNo }) });
+      await put(env, "sales", sid, { day, at, order, service: svc.name, price, where, commission: commission(price, th.role, where), therapist: th.name, pay: d.pay, gift: i ? "" : gift, by: me.role, ...(!i && startedAs && { startedAs }), ...(started && { start: started }), ...(disc && { list, disc, idNo }) });
       ids.push(sid);
     }
     // Paying for a massage that was started: it is no longer in progress
@@ -166,11 +179,12 @@ async function api(req, env, me, col, id, sub, url) {
   }
   // Void instead of delete, so the owner still sees it. The cashier can only void today's sales.
   if (col === "sales" && method === "POST" && id && sub === "void") {
-    const s = await get(env, "sales", id);
+    const s = await get(env, "sales", id), reason = str((await body()).reason, 100);
     if (!s) return fail("Not found", 404);
+    if (!owner && !reason) return fail("Type why it is voided", 400);
     if (!owner && s.day !== businessDay()) return fail("Only today's sales can be voided", 403);
     if (s.void) return ok();
-    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidAt: new Date().toISOString() });
+    await put(env, "sales", id, { ...s, void: true, voidBy: me.role, voidReason: reason, voidAt: new Date().toISOString() });
     if (s.gift) { const g = await get(env, "gifts", s.gift); if (g?.sale === id) await put(env, "gifts", s.gift, { ...g, status: "active", usedOn: "", sale: "" }); }
     return ok();
   }
@@ -181,8 +195,8 @@ async function api(req, env, me, col, id, sub, url) {
   if (col === "report" && method === "GET") {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");
     if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
-    const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to);
-    return json({ sales, penalties, expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees")) });
+    const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to), attendance = await byDay(env, "attendance", from, to);
+    return json({ sales, penalties, attendance, cancelled: await byDay(env, "cancelled", from, to), expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees"), attendance) });
   }
   if (col === "cashier-password" && method === "PUT") {
     const pw = str((await body()).password, 200);
@@ -204,7 +218,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "backup" && method === "GET") {
     const out = {};
-    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history"]) out[c] = await all(env, c);
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts", "cancelled"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);
