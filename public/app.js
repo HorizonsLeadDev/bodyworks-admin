@@ -85,6 +85,7 @@ function show(t) {
   ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView, sales: salesView })[t]();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
+$("#retry").onclick = () => location.reload();
 addEventListener("unhandledrejection", e => {
   if (/sign in/i.test(e.reason?.message || "")) return;
   $("#oops").hidden = false;
@@ -144,9 +145,11 @@ async function todayView(quiet) {
   const svcPrice = id => p.services.find(s => s.id === id)?.price || 0;
   const openRows = dayPick ? "" : live.map(x => line(clock(x.o.start), x.done ? "finished, not paid" : "started, not paid", x.name, `${WHERE[x.o.where]} · ${hrs(x.mins)}`, x.who, discOf({ ...x, price: Math.round(svcPrice(x.service) * (x.disc ? .8 : 1)) }), peso(Math.round(svcPrice(x.service) * (x.disc ? .8 : 1))), x.done ? "waiting" : "in progress", "live")).join("");
   const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
-  const saleRows = orders.map(l => { const rows = l.map((s, i) => line(i ? "" : clock(s.at), i ? "" : [s.start && "started " + clock(s.start), l.length > 1 && `${l.length} people`].filter(Boolean).join(" · "), s.service, WHERE[s.where || "shop"], s.therapist, discOf(s), peso(s.price), s.void ? "voided" : PAY[s.pay] + (s.gift ? " " + esc(s.gift) : "") + (s.list ? " · was " + peso(s.list) : ""), s.void ? "void" : "")).join("");
+  const saleRows = orders.map(l => { const rows = l.map((s, i) => line(i ? "" : clock(s.at), i ? "" : [s.start && "started " + clock(s.start), l.length > 1 && `${l.length} people`].filter(Boolean).join(" · "), s.service, WHERE[s.where || "shop"] + (s.startedAs ? ` · <b class="neg">changed, started as ${esc(s.startedAs)}</b>` : ""), s.therapist, discOf(s), peso(s.price), s.void ? "voided" : PAY[s.pay] + (s.gift ? " " + esc(s.gift) : "") + (s.list ? " · was " + peso(s.list) : ""), s.void ? "void" : "")).join("");
     return l.length > 1 ? `<div class="ord">${rows}</div>` : rows; }).join("");
-  const cust = r.sales.filter(s => !s.void).length;
+  // Massages the cashier started and then cancelled: kept so none disappear without a trace
+  const cancelRows = (r.cancelled || []).flatMap(c => c.items.map(it => line(clock(c.at), "cancelled · started " + clock(c.start), it.name, WHERE[c.where || "shop"], it.who, "", peso(Math.round(svcPrice(it.service) * (it.disc ? .8 : 1))), "cancelled", "void"))).join("");
+  const cust = r.sales.filter(s => !s.void).length, nVoid = r.sales.filter(s => s.void).length, nCancel = (r.cancelled || []).length;
 
   // Where the month's money went, by expense type
   const cats = Object.entries(mo.expenses.reduce((o, e) => (o[e.cat] = (o[e.cat] || 0) + (+e.amount || 0), o), {})).sort((x, z) => z[1] - x[1]), top = cats[0]?.[1] || 1;
@@ -161,8 +164,8 @@ async function todayView(quiet) {
       <section class="card now"><h2>Right now</h2>${rightNow ? `<ul class="list">${rightNow}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
     </div>
     <section class="card sl"><div class="slhead"><h2>Sales</h2><div class="seg" role="group" aria-label="Day"><button type="button" data-dp="0" aria-pressed="${!dayPick}">Today · ${peso(a.sales)}</button><button type="button" data-dp="1" aria-pressed="${!!dayPick}">Yesterday · ${peso(sum(yd).sales)}</button></div></div>
-      ${openRows || saleRows ? `<div class="hd"><div>Time</div><div>Service</div><div>Therapist</div><div>Discount</div><div class="pr">Price</div></div>${openRows}${saleRows}
-      <div class="foot"><span>${cust} ${cust === 1 ? "customer" : "customers"} paid${!dayPick && live.length ? ` · ${live.length} still in the shop` : ""}</span><span class="n">${peso(rs.sales)}</span></div>
+      ${openRows || saleRows || cancelRows ? `<div class="hd"><div>Time</div><div>Service</div><div>Therapist</div><div>Discount</div><div class="pr">Price</div></div>${openRows}${saleRows}${cancelRows}
+      <div class="foot"><span>${cust} ${cust === 1 ? "customer" : "customers"} paid${!dayPick && live.length ? ` · ${live.length} still in the shop` : ""}${nVoid ? ` · ${nVoid} voided` : ""}${nCancel ? ` · ${nCancel} cancelled` : ""}</span><span class="n">${peso(rs.sales)}</span></div>
       <div class="foot sub">${["cash", "gcash", "card", "gift"].filter(k => k !== "gift" || rs.by(k)).map(k => `<span>${PAY[k]} <span class="n">${peso(rs.by(k))}</span></span>`).join("")}</div>` : `<p class="muted">No sales ${dayPick ? "yesterday" : "yet today"}.</p>`}</section>
     <div class="split"><button class="btn huge" id="addexp">＋ Add an expense</button>
     <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>
@@ -441,7 +444,7 @@ async function payView() {
 // ---------- Owner: employees ----------
 async function staffView() {
   // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
-  const [all, att] = await Promise.all([api("GET", "employees"), api("GET", "attendance")]), day = bizDay(), here = att.find(a => a.id === day)?.names || []; now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  const [all, att] = await Promise.all([api("GET", "employees"), api("GET", "attendance")]), day = bizDay(), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
   const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   $("#main").innerHTML = `
     <h2 class="ask">Employees</h2>

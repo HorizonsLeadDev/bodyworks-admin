@@ -129,6 +129,14 @@ assert.equal(sql.prepare("SELECT json_extract(data, '$.start') s FROM docs WHERE
 const op2 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "bea" }] })).json()).id;
 assert.equal(await st("DELETE", "open/" + op2, cash), 204); // cancelled
 assert.deepEqual((await get("pos", cash)).open, []);
+// A cancelled massage stays on the owner's report, with who cancelled it
+assert.deepEqual((await get(`report?from=${day}&to=${day}`, boss)).cancelled.map(c => [c.id, c.by, c.items[0].who]), [[op2, "cashier", "Bea"]]);
+// Paid the same as started: no flag. Paid as something else (here another therapist): the sale says what it started as
+const flagged = () => sql.prepare("SELECT json_extract(data, '$.startedAs') a FROM docs WHERE col = 'sales' AND json_extract(data, '$.startedAs') IS NOT NULL").all().map(r => r.a);
+assert.deepEqual(flagged(), []);
+const op3 = (await (await raw("POST", "open", cash, { items: [{ service: "swedish", therapist: "ana" }] })).json()).id;
+assert.equal(await st("POST", "sales", cash, { items: [{ service: "swedish", therapist: "bea" }], pay: "cash", open: op3 }), 201);
+assert.deepEqual(flagged(), ["Swedish massage (Ana)"]);
 assert.equal(await st("GET", "open", cash), 403);
 console.log("sales ok");
 
