@@ -14,9 +14,14 @@ adb shell dpm set-device-owner $PKG/.KioskAdmin || adb shell pm grant $PKG andro
 
 adb shell am start -n $PKG/.MainActivity # first run opens the settings
 sleep 10
-tap_id newPin; sleep 1; adb shell input text 1234
-adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard
-tap_id changePin; sleep 2
+# Without a device owner Android shows an "App is pinned" pop-up that swallows the first taps, so close it and set the PIN twice
+adb shell input tap 1510 1526; sleep 2
+for i in 1 2; do
+  tap_id newPin; sleep 1; adb shell input text 1234; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard
+  tap_id changePin; sleep 3
+done
+shot 13a-pin-set 0
 tap_id url; adb shell input keyevent KEYCODE_MOVE_END
 adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
 adb shell input text "$DEMO"
