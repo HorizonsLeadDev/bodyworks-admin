@@ -113,10 +113,12 @@ adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
 adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/canvas/"
 sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard, which covers Save
 shot 13-camera-address 1
+adb logcat -c
 tap_id save # this demo opens the camera by itself
 shot 14-camera-on 15
+shot 15-camera-later 30
 echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Number of camera devices|Active Camera Clients|Client Package Name|horizons|CONNECT" | head -12
-echo "CAMERA LOG:"; adb logcat -d | grep -E "chromium|cr_|CameraService|CameraProvider|Camera2" | tail -60
+echo "CAMERA LOG:"; adb logcat -d | grep -E " $(adb shell pidof $PKG | tr -d '\r') |[Cc]amera" | cut -c1-300 | tail -150
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60
 exit 0

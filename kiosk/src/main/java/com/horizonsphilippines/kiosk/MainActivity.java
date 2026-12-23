@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -93,6 +94,7 @@ public class MainActivity extends Activity {
             public void onPermissionRequest(PermissionRequest r) {
                 // The camera only (never the microphone), and only for the POS address
                 boolean camera = Arrays.equals(r.getResources(), new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                Log.i("Kiosk", "Camera asked by " + r.getOrigin() + ": " + (camera && isPos(r.getOrigin())));
                 if (!camera || !isPos(r.getOrigin())) {
                     r.deny();
                 } else if (Kiosk.hasCamera(MainActivity.this)) {

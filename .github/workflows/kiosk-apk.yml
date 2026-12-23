@@ -73,4 +73,4 @@ jobs:
       # The camera screens in the log too, for checking without downloading the artifact
       - name: Camera screens in the log
         if: always()
-        run: for f in shots/13*.png shots/14*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
+        run: for f in shots/13*.png shots/14*.png shots/15*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
