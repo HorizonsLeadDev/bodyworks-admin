@@ -184,6 +184,14 @@ body.pos .top{padding-inline:20px;gap:16px}
 .ctabs{display:flex;gap:4px}
 .ctabs button{border:0;background:none;color:#fff;font:500 1rem Poppins,sans-serif;padding:8px 14px;border-radius:8px;opacity:.8;cursor:pointer;min-height:44px}
 .ctabs button[aria-current=page]{background:rgba(255,255,255,.18);opacity:1}
+.ctabs button:has(#bell b){opacity:1}
+#bell:has(b){position:relative;display:inline-block;margin:0 10px 0 10px;vertical-align:middle;animation:ring .5s ease-in-out 4}
+#bell .i{width:28px;height:28px;fill:#fff;stroke:none;display:block}
+#bell b{position:absolute;top:-8px;right:-10px;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:#e02020;color:#fff;font:700 .85rem/22px Poppins,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
+@keyframes ring{25%{transform:rotate(12deg)}75%{transform:rotate(-12deg)}}
+@media(prefers-reduced-motion:reduce){#bell:has(b){animation:none}}
+.newbk{border:2px solid #e02020;background:#fff6f5}.newbk .row{display:flex;justify-content:space-between;align-items:center;gap:12px}.newbk h2{margin:0;color:#b91c1c}
+.nb{display:flex;flex-wrap:wrap;gap:2px 14px;width:100%;min-height:48px;align-items:center;border:0;border-top:1px solid #f3d0cd;background:none;color:var(--ink);font:inherit;text-align:left;padding:8px 0;cursor:pointer}
 .top .who{display:flex;align-items:center;gap:16px;opacity:1;font-size:1rem}
 .stats{display:flex;gap:22px}
 .stats>span{text-align:right;line-height:1.1}
