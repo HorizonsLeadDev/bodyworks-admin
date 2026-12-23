@@ -3,22 +3,7 @@
 # first run, the POS, the PIN keypad and each settings tab, takes screenshots, then reboots to
 # check the tablet comes back straight into the POS.
 set -x
-PKG=com.horizonsphilippines.kiosk
-mkdir -p shots
-shot() { sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; }
-tap_id() {
-  adb shell uiautomator dump /sdcard/u.xml > /dev/null
-  adb pull /sdcard/u.xml /tmp/u.xml > /dev/null
-  read -r x y < <(python3 - "$1" <<'PY'
-import re, sys
-s = open('/tmp/u.xml').read()
-m = re.search(r'resource-id="com.horizonsphilippines.kiosk:id/%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % sys.argv[1], s)
-print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else print(0, 0)
-PY
-)
-  echo "tap $1 at $x $y"
-  adb shell input tap "$x" "$y"
-}
+. "$(dirname "$0")/lib.sh"
 
 tap_text() {
   adb shell uiautomator dump /sdcard/u.xml > /dev/null
@@ -102,23 +87,6 @@ adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
 shot 12-after-reboot 25
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
-
-# Camera: allowed by device owner without a question, and works for the POS address only.
-# A public camera demo stands in for the POS address, because the real page needs a sign-in.
-echo "CAMERA PERMISSION:"; adb shell dumpsys package $PKG | grep "permission.CAMERA: granted"
-for i in 1 2 3 4 5; do adb shell input tap 60 60; done
-sleep 2; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
-sleep 3; tap_id url; adb shell input keyevent KEYCODE_MOVE_END
-adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
-adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/canvas/"
-sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard, which covers Save
-shot 13-camera-address 1
-adb logcat -c
-tap_id save # this demo opens the camera by itself
-shot 14-camera-on 15
-shot 15-camera-later 30
-echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Number of camera devices|Active Camera Clients|Client Package Name|horizons|CONNECT" | head -12
-echo "CAMERA LOG:"; adb logcat -d | grep -E " $(adb shell pidof $PKG | tr -d '\r') |[Cc]amera" | cut -c1-300 | tail -150
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60
 exit 0

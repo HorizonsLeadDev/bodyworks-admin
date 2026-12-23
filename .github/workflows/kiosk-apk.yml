@@ -43,7 +43,9 @@ jobs:
           path: kiosk/horizons-kiosk.apk
 
   # Tries the APK on a tablet emulator and saves screenshots (Artifacts > kiosk-screens).
+  # "[camera only]" in a commit message skips this one while working on the camera check below.
   screens:
+    if: "!contains(github.event.head_commit.message, '[camera only]')"
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -63,14 +65,43 @@ jobs:
           arch: x86_64
           profile: pixel_tablet
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash kiosk/tools/screens.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kiosk-screens
           path: shots/
-      # The camera screens in the log too, for checking without downloading the artifact
+
+  # Opens a camera page in the app on a newer Android (with a newer browser inside).
+  camera:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: horizons-kiosk-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
+          script: bash kiosk/tools/camera.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiosk-camera
+          path: shots/
+      # In the log too, for checking without downloading the artifact
       - name: Camera screens in the log
         if: always()
-        run: for f in shots/13*.png shots/14*.png shots/15*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
+        run: for f in shots/1[34]*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
