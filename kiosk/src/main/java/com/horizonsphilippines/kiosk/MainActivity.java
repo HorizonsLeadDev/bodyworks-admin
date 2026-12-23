@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::load;
+    private final Runnable relock = this::lockIfWanted;
     private WebView web;
     private View splash;
     private TextView status;
@@ -142,6 +143,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        handler.removeCallbacks(relock); // onResume looks again
         CookieManager.getInstance().flush();
     }
 
@@ -158,6 +160,7 @@ public class MainActivity extends Activity {
     }
 
     private void lockIfWanted() {
+        handler.removeCallbacks(relock);
         if (!Prefs.flag(this, Prefs.LOCK)) {
             Kiosk.unlock(this);
             return;
@@ -168,10 +171,12 @@ public class MainActivity extends Activity {
             if (Kiosk.pinnedOnly(this)) {
                 // Swap the weak pin for the strong lock. Unpinning finishes asynchronously, so lock again a moment later.
                 Kiosk.unlock(this);
-                handler.postDelayed(this::lockIfWanted, 1000);
+                handler.postDelayed(relock, 1000);
                 return;
             }
         }
+        // Android can tell the app it is an admin a moment before it is device owner, so keep looking until it is.
+        if (!owner) handler.postDelayed(relock, 3000);
         if (Kiosk.locked(this)) return;
         if (owner || !askedToPin) {
             askedToPin = true;

@@ -55,6 +55,7 @@ echo "BEFORE OWNER:"; adb shell dumpsys activity activities | grep mLockTaskMode
 adb shell dpm set-device-owner $PKG/.KioskAdmin
 sleep 5
 shot 2b-after-owner 0; echo "AFTER OWNER:"; adb shell dumpsys activity activities | grep mLockTaskModeState
+adb logcat -d -t 3000 | grep -E "DevicePolicyManager|LockTask|START u0.*horizons|BAL_BLOCK|FATAL" | tail -20
 
 # Splash, then the POS
 shot 3-pos 12
@@ -110,6 +111,7 @@ sleep 2; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
 sleep 3; tap_id url; adb shell input keyevent KEYCODE_MOVE_END
 adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
 adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/gum/"
+adb shell input keyevent KEYCODE_ESCAPE # hides the keyboard, which covers Save
 shot 13-camera-address 1
 tap_id save; sleep 10
 shot 14-camera-page 1
