@@ -6,6 +6,10 @@ routes = [{ pattern = "admin.bodyworkscebu.com", custom_domain = true }]
 # Static files from public/ are served directly; only /api/* runs the worker (which checks the password login)
 assets = { directory = "./public", binding = "ASSETS", run_worker_first = ["/api/*"] }
 
+# Tells open screens which deploy they are talking to, so they reload themselves after an update
+[version_metadata]
+binding = "VERSION"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "bodyworks-admin"
