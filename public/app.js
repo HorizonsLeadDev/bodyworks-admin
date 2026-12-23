@@ -3,13 +3,17 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const peso = n => "₱" + Math.round(n).toLocaleString("en-PH");
+// The cash drawer always starts the day with this much petty cash, so it should hold this plus the day's cash sales
+const PETTY = 2000;
 const PAY = { cash: "Cash", gcash: "GCash", card: "Card", gift: "Gift certificate" };
-const DISC = { "": "None", senior: "Senior citizen −20%", pwd: "PWD −20%" };
+const DISC = { senior: "Senior/PWD", pwd: "PWD", student: "Student" }; // "pwd" is only on sales from before senior and PWD were merged
+const RATE = { senior: 0.1, student: 0.05 }; // same as the server (Marco, 2026-12-20)
 const WHERE = { shop: "In house", outbound: "Outbound service" }; // outbound = home or hotel
 const ROLE = { in: ["Stay-in therapist", "40% of each service"], out: ["Stay-out therapist", "30% of each service + ₱150 a day"], cashier: ["Cashier", "₱700 a day"], misc: ["Miscellaneous", "₱2,000 a month"] };
 // Line icons (24px grid, drawn in the text colour) instead of emoji, so they match the brand
 const ICONS = {
   today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  pay: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v6M18 9v6"/>',
   expense: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3"/>',
   staff: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/>',
   reports: '<path d="M4 20h16M7 16v-5M12 16V6M17 16V9"/>',
@@ -26,6 +30,8 @@ const ICONS = {
   car: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2M3 12h18M9.5 17h5"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
   mega: '<path d="M3 10v4h3l8 5V5l-8 5zM18 9a4 4 0 0 1 0 6M7 14l1 6h3l-1-5"/>',
   pencil: '<path d="m4 20 1-5L16 4l4 4L9 19zM14 6l4 4"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  rsv: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
 };
 const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -59,7 +65,7 @@ async function start() {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
     $("#ctabs")?.remove(); // start() can run twice (for example a double tap on Sign in), so never add the tabs twice
-    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button></nav>`);
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings</button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
       <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
@@ -67,7 +73,7 @@ async function start() {
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["staff", "Employees"], ["reports", "Reports"], ["settings", "Settings"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["more", "More"]];
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
@@ -76,13 +82,16 @@ async function start() {
 }
 function show(t) {
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
-  document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === t ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  const lit = ["reports", "settings"].includes(t) ? "more" : t;
+  document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));
   $("#main").onclick = $("#main").onchange = null;
+  $("#main").classList.toggle("wide", t === "today");
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, staff: staffView, reports: reportsView, settings: settingsView, pos: posView, sales: salesView })[t]();
+  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView })[t]();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
+$("#retry").onclick = () => location.reload();
 addEventListener("unhandledrejection", e => {
   if (/sign in/i.test(e.reason?.message || "")) return;
   $("#oops").hidden = false;
@@ -111,39 +120,68 @@ function login() {
 }
 
 // ---------- Owner: Today ----------
+// Three big numbers, anything that needs a look, who is busy right now, and one line per sale (tap for details)
+// The sales record keeps every day; Lola can page back to any day from when the record began (Marco, Dec 20 2026)
+const RECORD_FROM = "2026-12-20";
+let recDay = null; // the day shown in the sales record; null = today
 async function todayView(quiet) {
-  const d = bizDay(), m = monthOf(d);
+  const d = bizDay(), rd = recDay && recDay < d ? recDay : d;
   if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
   // Everyone is paid on Sunday for the week Monday to Sunday
-  const addDays = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
-  const mon = addDays(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addDays(mon, 6), payday = d === sun;
-  const short = x => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
-  const [t, mo, wk] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${m}-01&to=${lastDay(m)}`), api("GET", `report?from=${mon}&to=${sun}`)]);
-  const sum = r => { const live = r.sales.filter(s => !s.void), hist = r.history;
-    const sales = live.reduce((a, s) => a + s.price, 0) + hist.reduce((a, h) => a + (+h.sales || 0), 0), people = live.length + hist.reduce((a, h) => a + (+h.clients || 0), 0);
-    const spent = r.expenses.reduce((a, e) => a + (+e.amount || 0), 0), staff = r.pay.reduce((a, p) => a + p.total, 0);
-    return { sales, people, spent, staff, left: sales - spent - staff }; };
-  const a = sum(t), b = sum(mo);
-  const ly = await api("GET", `report?from=${yearBack(m + "-01")}&to=${yearBack(d)}`).catch(() => null), lastYear = ly && sum(ly).sales;
+  const mon = addD(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addD(mon, 6), payday = d === sun;
+  const [t, wk, p] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos")]);
+  const r = rd === d ? t : await api("GET", `report?from=${rd}&to=${rd}`);
+  const sum = r => { const live = r.sales.filter(s => !s.void), add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
+    const sales = add(live, "price") + add(r.history, "sales"), spent = add(r.expenses, "amount"), staff = add(r.pay, "total");
+    return { sales, people: live.length + add(r.history, "clients"), spent, staff, left: sales - spent - staff, by: k => add(live.filter(s => s.pay === k), "price") }; };
+  const a = sum(t), rs = sum(r), now = Date.now();
+
+  // Needs a look: voided sales, cancelled massages and sales paid differently than started
+  const look = [
+    ...r.sales.filter(s => s.void).map(s => [s.voidAt || s.at, `<b>Voided</b> ${esc(s.service)} · ${esc(s.therapist)} · ${peso(s.price)}`, s.voidReason ? `“${esc(s.voidReason)}”` : "No reason given"]),
+    ...(r.cancelled || []).map(c => [c.at, `<b>Cancelled</b> ${esc(c.items.map(i => i.name).join(", "))} · ${esc(c.items.map(i => i.who).join(", "))}`, `Started ${clock(c.start)}, cancelled ${clock(c.at)}`]),
+    ...r.sales.filter(s => s.startedAs && !s.void).map(s => [s.at, `<b>Changed</b> ${esc(s.service)} · ${esc(s.therapist)} · ${peso(s.price)}`, `Started as ${esc(s.startedAs)}`]),
+  ].sort((x, z) => x[0] < z[0] ? 1 : -1);
+
+  // Right now: massages started and not paid yet
+  const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
+  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && (!inToday || inToday.includes(n)));
+
+  // One line per order; tap to see the details
+  const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
+  const saleLine = l => { const s = l[0], v = l.every(x => x.void), total = l.reduce((a, x) => a + x.price, 0);
+    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b> · ${esc([...new Set(l.map(x => x.therapist))].join(", "))}${l.some(x => x.customer) ? `<small>${esc(l.map(x => x.customer).filter(Boolean).join(", "))}</small>` : ""}${l.some(x => x.disc) ? ` <span class="tag">${DISC[l.find(x => x.disc).disc]}</span>` : ""}</span><span class="amt n">${peso(total)}<small>${v ? "voided" : PAY[s.pay]}</small></span></summary>
+      <div class="more">${l.map(x => `<div>${x.customer ? `<b>${esc(x.customer)}</b> · ` : ""}${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]} · commission ${peso(x.commission || 0)}${x.disc ? ` · ${DISC[x.disc] || x.disc} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}<div class="muted">${s.start ? `Time in ${clock(s.start)} · time out ${clock(s.at)}` : `Paid ${clock(s.at)}`}</div></div></details>`; };
+
   $("#main").innerHTML = `
-    <p class="hello">${longDate(d)}<small class="muted">Updated ${new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}</small></p>
-    <div class="big-cards">
-      <div class="big-card in"><span>Money in</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
-      <div class="big-card out"><span>Spent</span><b class="n">${peso(a.spent)}</b></div>
+    <p class="hello">${longDate(d)}<small class="muted">Updated ${clock(now)} · refreshes by itself</small></p>
+    ${look.length ? `<section class="card look"><h2>Needs a look · ${look.length}</h2><ul class="list">${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
+    <div class="three">
+      <div class="big-card in"><span>Sales today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
+      <div class="big-card out"><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(t.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div>
+      <div class="big-card pl ${a.left < 0 ? "loss" : ""}"><span>${a.left < 0 ? "Loss" : "Profit"} today</span><b class="n">${peso(Math.abs(a.left))}</b><small>after pay and expenses</small></div>
     </div>
-    <button class="btn huge" id="addexp">＋ Add an expense</button>
-    <section class="card"><h2>${payday ? "Pay day today" : "Therapists' pay this week"}</h2><p class="muted">${short(mon)} to ${short(sun)}${payday ? "" : " · paid on Sunday"}</p>
-      ${wk.pay.length ? `<ul class="list">${wk.pay.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><span class="muted">${p.clients} ${p.clients === 1 ? "customer" : "customers"}${p.allowance ? ` · includes ${peso(p.allowance)} allowance` : ""}${p.penalties ? ` · minus ${peso(p.penalties)} penalty` : ""}</span></div><b class="n">${peso(p.total)}</b></li>`).join("")}</ul>` : `<p class="muted">No customers yet this week.</p>`}${wk.pay.length > 1 ? `<dl class="sums"><div class="total"><dt>Total</dt><dd class="n">${peso(wk.pay.reduce((a, p) => a + p.total, 0))}</dd></div></dl>` : ""}
-    </section>
-    <section class="card"><h2>${new Date(d + "T12:00:00Z").toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" })} so far</h2>
-      <dl class="sums">
-        <div><dt>Money in</dt><dd class="n">${peso(b.sales)}</dd></div>
-        ${lastYear ? `<div><dt>Same days last year</dt><dd class="n">${peso(lastYear)} <small class="${b.sales >= lastYear ? "up" : "down"}">${b.sales >= lastYear ? "▲" : "▼"} ${Math.abs(Math.round((b.sales / lastYear - 1) * 100))}%</small></dd></div>` : ""}
-        <div><dt>Spent</dt><dd class="n">${peso(b.spent)}</dd></div>
-        <div><dt>Therapists' pay</dt><dd class="n">${peso(b.staff)}</dd></div>
-        <div class="total"><dt>Left over</dt><dd class="n ${b.left < 0 ? "neg" : ""}">${peso(b.left)}</dd></div>
-      </dl></section>`;
-  $("#addexp").onclick = () => show("expense");
+    <div class="two">
+      <section class="card drawer"><h2>Cash drawer</h2><p class="dr n">${peso(PETTY + a.by("cash"))}</p><p class="muted">₱2,000 petty cash + ${peso(a.by("cash"))} cash sales</p>
+        <p class="muted small">GCash ${peso(a.by("gcash"))} · Card ${peso(a.by("card"))}</p></section>
+      <section class="card now"><h2>Right now</h2>${live.length || free.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
+    </div>
+    <section class="card sl2" id="record"><div class="slhead"><h2>Sales record</h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
+      <p class="rdname">${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</p>
+      ${orders.length ? orders.map(saleLine).join("") + `<div class="foot"><span>${r.sales.filter(s => !s.void).length} customers</span><span class="n">${peso(rs.sales)}</span></div>
+      <p class="muted small rsum">Cash ${peso(rs.by("cash"))} · GCash ${peso(rs.by("gcash"))} · Card ${peso(rs.by("card"))} · Commissions ${peso(r.sales.filter(s => !s.void).reduce((a, s) => a + (s.commission || 0), 0))}${r.expenses.length ? ` · Expenses ${peso(r.expenses.reduce((a, e) => a + (+e.amount || 0), 0))}` : ""}</p>` : `<p class="muted">No sales ${rd === d ? "yet today" : "this day"}.</p>`}</section>
+    <div class="split"><button class="btn huge" id="addexp">＋ Add an expense</button>
+    <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>`;
+  $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
+  const go = day => { recDay = day < RECORD_FROM ? RECORD_FROM : day > d ? d : day; todayView(true).then(() => $("#record").scrollIntoView({ block: "start" })); };
+  $("#main").onclick = e => { const x = e.target.closest("[data-rd]"); if (x) go(addD(rd, +x.dataset.rd)); };
+  $("#rdpick").onchange = e => e.target.value && go(e.target.value);
+}
+
+// Reports and Settings are Marco's, so they sit behind More and keep Lola's tabs to four
+function moreView() {
+  $("#main").innerHTML = `<h2 class="ask">More</h2><div class="tiles two-tiles"><button class="tile" data-go="reports">${ic("reports")}<b>Reports</b><small>Weeks, months, years</small></button><button class="tile" data-go="settings">${ic("settings")}<b>Settings</b><small>Prices, passwords, backup</small></button></div>`;
+  $("#main").onclick = e => { const b = e.target.closest("[data-go]"); if (b) show(b.dataset.go); };
 }
 
 // ---------- Owner: add an expense, one step per screen ----------
@@ -191,6 +229,10 @@ async function expenseView(step = 1, pick = {}) {
 // Landscape tablet: choices on the left, the order on the right. A massage is started when it begins
 // (so the therapist shows as busy) and paid at the end; a sale can also be recorded straight away.
 let pos, pick = {}, order = [], openId = null, cashIn = null;
+// Longer massages: 30 more minutes cost ext30 (set per service), up to 2.5 hours
+const ext30Of = s => s.ext30 != null && s.ext30 !== "" ? +s.ext30 || 0 : /ventosa|hot stone|herbal|specialty/i.test(s.name + " " + (s.group || "")) ? Math.round((+s.price || 0) * 0.35) : Math.round((+s.price || 0) * 30 / minsOf(s)); // same as the server
+const hrsLabel = m => `${m / 60} ${m === 60 ? "hr" : "hrs"}`;
+const lengths = svc => svc.ext30 ? Array.from({ length: Math.max(0, Math.floor((150 - svc.mins) / 30)) + 1 }, (_, k) => k * 30) : [0];
 const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /whole body/i.test(s.name || "") ? 120 : 90); // same default as the server
 const clock = t => new Date(t).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
 // When each therapist is free again: start of their in-progress massage plus its length
@@ -204,6 +246,7 @@ async function posView() {
   stats();
   const groups = [...new Set(pos.services.map(s => s.group))];
   $("#main").innerHTML = `<div class="posgrid"><section class="posleft">
+    <div id="booked"></div>
     <div id="inprog"></div>
     ${!pos.services.length ? `<div class="card">No services yet. Ask the owner to add them.</div>` : ""}
     <h2 class="stp" id="s1"><span class="num" id="n1">1</span>Service</h2>
@@ -216,9 +259,11 @@ async function posView() {
     <div class="phead"><h2 id="ptitle">This order</h2><button class="link dark" id="clear" hidden>Clear</button></div>
     <ul class="lines" id="lines"></ul>
     <button class="addbtn" id="more">＋ Add</button>
-    <div class="prow"><span>Discount</span><span class="tog" role="group" aria-label="Discount">${Object.entries({ "": "None", senior: "Senior", pwd: "PWD" }).map(([k, l]) => `<button data-k="disc" data-v="${k}">${l}</button>`).join("")}</span></div>
-    <div id="idbox" hidden><label for="idno">Senior or PWD ID number</label><input id="idno" autocomplete="off" maxlength="30"></div>
+    <div id="namebox"><label for="cname">Customer name <span class="muted">(if they give it)</span></label><input id="cname" autocomplete="off" maxlength="60"></div>
+    <div class="prow"><span>Discount</span><span class="tog" role="group" aria-label="Discount">${Object.entries({ "": "None", senior: "Senior/PWD 10%", student: "Student 5%" }).map(([k, l]) => `<button data-k="disc" data-v="${k}">${l}</button>`).join("")}</span></div>
+    <div id="idbox" hidden><label for="idno">ID number (senior, PWD or student)</label><input id="idno" autocomplete="off" maxlength="30"></div>
     <div class="prow"><span>Where</span><span class="tog" role="group" aria-label="Where">${Object.entries(WHERE).map(([k, l]) => `<button data-k="where" data-v="${k}">${l.replace(" service", "")}</button>`).join("")}</span></div>
+    <div id="hrsrow"></div>
     <p class="plabel" id="s3">Payment</p>
     <div class="pays" role="group" aria-labelledby="s3">${Object.entries(PAY).map(([k, l]) => `<button class="pick" data-k="pay" data-v="${k}">${l}</button>`).join("")}</div>
     <div id="giftbox" hidden><label for="gift">Gift certificate code</label><input id="gift" placeholder="e.g. C12" autocapitalize="characters" autocomplete="off"></div>
@@ -233,15 +278,28 @@ async function posView() {
     if (b) {
       pick[b.dataset.k] = b.dataset.v;
       if (b.dataset.k === "pay") cashIn = null;
+      if (b.dataset.k === "service") pick.ext = "0";
       paint();
       if (b.dataset.k === "service" && !pick.therapist) $("#s2").scrollIntoView({ behavior: "smooth", block: "start" });
       if (b.dataset.k === "pay" && pick.pay === "gift") $("#gift").focus();
       return;
     }
     const q = e.target.closest("[data-cash]"); if (q) { cashIn = +q.dataset.cash; $("#cashin").value = ""; return paint(); }
-    if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; $("#idno").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
+    if (e.target.closest("#more")) { order.push(cur()); delete pick.service; delete pick.therapist; pick.disc = ""; pick.ext = "0"; $("#idno").value = $("#cname").value = ""; paint(); return $("#s1").scrollIntoView({ behavior: "smooth" }); }
     const x = e.target.closest("[data-drop]"); if (x) { const i = +x.dataset.drop; i < order.length ? order.splice(i, 1) : (delete pick.service, delete pick.therapist); return paint(); }
     const o = e.target.closest("[data-open]"); if (o) return loadOpen(pos.open.find(v => v.id === o.dataset.open));
+    // Add-on: more time on a line; on a started massage it is saved right away so "Busy until" moves
+    const ad = e.target.closest("[data-addon]"); if (ad) { const it = order[+ad.dataset.line], ext = (+it.ext || 0) === +ad.dataset.addon ? 0 : +ad.dataset.addon;
+      if (openId && it.oi != null) try { ad.disabled = true; await api("POST", `open/${openId}/hours`, { item: it.oi, ext }); pos.open = (await api("GET", "pos")).open; } catch (err) { $("#pmsg").textContent = err.message; return paint(); }
+      if (ext) it.ext = ext; else delete it.ext; return paint(); }
+    // Tapping a booking fills in its service, therapist and name
+    const bk = e.target.closest("[data-book]"); if (bk) { const r = pos.reservations.find(v => v.id === bk.dataset.book); if (!r) return;
+      if (!svcOf(r.service)) return; reset();
+      // A group: each person with a named therapist goes on the order; the rest wait in the picker for the cashier to choose
+      const ts = (r.therapists || [r.therapist ? { id: r.therapist } : null]).map(t => t && thOf(t.id) ? t.id : "");
+      const named = ts.filter(Boolean), open = ts.length - named.length;
+      for (const id of open ? named : named.slice(0, -1)) order.push({ service: r.service, therapist: id, customer: r.customer });
+      pick.service = r.service; if (!open) pick.therapist = named.at(-1); $("#cname").value = r.customer; return paint(); }
     if (e.target.closest("#clear")) {
       if (openId) { if (!confirmTap($("#clear"), "Tap again to cancel it")) return; await api("DELETE", "open/" + openId); return posView(); }
       return reset();
@@ -249,24 +307,36 @@ async function posView() {
     if (e.target.closest("#startbtn")) return startMassage();
     if (e.target.closest("#sell")) return sell();
   };
-  $("#gift").oninput = $("#idno").oninput = paint;
+  $("#gift").oninput = $("#idno").oninput = $("#cname").oninput = paint;
   reset();
 }
-function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = ""; $("#pmsg").textContent = ""; paint(); }
+function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = $("#cname").value = ""; $("#pmsg").textContent = ""; paint(); }
 // Paying at the end for a massage that was started
 function loadOpen(o) {
   if (!o) return;
   reset(); openId = o.id; pick.where = o.where || "shop";
-  order = o.items.filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, disc, idNo }) => ({ service, therapist, ...(disc && { disc, idNo }) }));
+  order = o.items.map((it, oi) => ({ ...it, oi })).filter(it => svcOf(it.service) && thOf(it.therapist)).map(({ service, therapist, customer, disc, idNo, ext, oi }) => ({ service, therapist, oi, ...(ext && { ext }), ...(customer && { customer }), ...(disc && { disc, idNo }) }));
   paint(); $(".panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 const svcOf = id => pos.services.find(s => s.id === id), thOf = id => pos.therapists.find(t => t.id === id);
 // What will be saved: the services already added, plus the one being picked if it has a therapist
-const cur = () => ({ service: pick.service, therapist: pick.therapist, ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
+const cur = () => ({ service: pick.service, therapist: pick.therapist, ...(+pick.ext && { ext: +pick.ext }), ...($("#cname").value.trim() && { customer: $("#cname").value.trim() }), ...(pick.disc && { disc: pick.disc, idNo: $("#idno").value.trim() }) });
 const items = () => [...order, ...(pick.service && pick.therapist ? [cur()] : [])];
-const priceOf = it => it.disc ? Math.round(svcOf(it.service).price * 0.8) : svcOf(it.service).price; // same 20% as the server
+const listOf = (svc, ext = 0) => svc.price + svc.ext30 * ext / 30;
+const priceOf = it => { const l = listOf(svcOf(it.service), it.ext); return it.disc ? Math.round(l * (1 - (RATE[it.disc] || 0))) : l; }; // same as the server
+const nameOf = it => svcOf(it.service).name + (it.ext ? " · " + hrsLabel(svcOf(it.service).mins + it.ext) : "");
+// Add-on for a line (a started massage too): +30, +60, +90 or +120 minutes at that massage's rate; tap the chosen one again to take it off
+const hrsSel = (it, i) => { const svc = svcOf(it.service), e = +it.ext || 0; if (!svc.ext30) return "";
+  return `<span class="addl">Add-on minutes</span><span class="tog addon" role="group" aria-label="Add-on minutes">${[30, 60, 90, 120].map(m => `<button data-addon="${m}" data-line="${i}" aria-pressed="${e === m}" aria-label="${m} more minutes">＋${m}<small>${peso(svc.ext30 * m / 30)}</small></button>`).join("")}</span>`; };
 const totalOf = () => items().reduce((a, it) => a + priceOf(it), 0);
+// The next bookings today (from 30 minutes ago on), at the top of New sale
+function booked() {
+  const t = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()), h = +t.slice(0, 2);
+  const nowKey = h >= 6 && h < 12 ? 0 : slotKey(t) - 30, next = (pos.reservations || []).filter(r => !r.cancelled && slotKey(r.time) >= nowKey).sort((a, b) => slotKey(a.time) - slotKey(b.time)).slice(0, 3);
+  $("#booked").innerHTML = next.length ? `<h2 class="stp"><span class="num bkn">${next.length}</span>Booked today</h2><div class="inprog">${next.map(r => `<button class="ip bk" data-book="${esc(r.id)}"><b>${hhmm(r.time)} · ${esc(r.customer)}${r.people > 1 ? ` (${r.people})` : ""}</b><span>${esc(r.serviceName)}</span><small>${r.who ? esc(r.who) : "Any therapist"}${r.note ? " · " + esc(r.note) : ""}</small></button>`).join("")}</div>` : "";
+}
 function paint() {
+  booked();
   document.querySelectorAll("#main [data-k]").forEach(b => b.setAttribute("aria-pressed", (pick[b.dataset.k] ?? "") === b.dataset.v));
   // In progress: who is with a customer, and since when
   const now = Date.now();
@@ -283,11 +353,14 @@ function paint() {
   const o = openId && pos.open.find(v => v.id === openId);
   $("#ptitle").textContent = o ? `Started ${clock(o.start)}` : "This order";
   $("#clear").hidden = !openId && !list.length && !pick.service; $("#clear").textContent = openId ? "Cancel massage" : "Clear";
-  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(svcOf(it.service).name)}</b><small>${esc(thOf(it.therapist).name)}${it.disc ? " · " + DISC[it.disc] : ""}</small></div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(svcOf(it.service).name)}">✕</button></li>`),
+  $("#lines").innerHTML = [...list.map((it, i) => `<li><div class="grow"><b>${esc(nameOf(it))}</b><small>${it.customer ? esc(it.customer) + " · " : ""}${esc(thOf(it.therapist).name)}${it.disc ? ` · ${DISC[it.disc]} −${RATE[it.disc] * 100}%` : ""}</small>${i < order.length ? hrsSel(it, i) : ""}</div><b class="n">${peso(priceOf(it))}</b><button class="x" data-drop="${i}" aria-label="Take out ${esc(nameOf(it))}">✕</button></li>`),
     half ? `<li class="next"><div class="grow"><b>${esc(svcOf(pick.service).name)}</b><small>Pick a therapist</small></div><b class="n">${peso(svcOf(pick.service).price)}</b><button class="x" data-drop="${order.length}" aria-label="Take out">✕</button></li>` : ""].join("")
     || `<li class="empty">Pick a service and a therapist.</li>`;
   $("#more").disabled = !(pick.service && pick.therapist) || needId;
   $("#idbox").hidden = !pick.disc;
+  // Hours, under Where: how long the massage being picked runs, with its price
+  const ps = pick.service && svcOf(pick.service), ls = ps ? lengths(ps) : [];
+  $("#hrsrow").innerHTML = ls.length > 1 ? `<div class="prow"><span>Hours</span><span class="tog hrs" role="group" aria-label="Hours">${ls.map(e => `<button data-k="ext" data-v="${e}" aria-pressed="${(+pick.ext || 0) === e}">${hrsLabel(ps.mins + e)}<small>${peso(listOf(ps, e))}</small></button>`).join("")}</span></div>` : "";
   $("#giftbox").hidden = pick.pay !== "gift";
   // Cash: quick amounts the customer is likely to hand over, and the change to give back
   $("#cashbox").hidden = pick.pay !== "cash" || !total;
@@ -353,23 +426,73 @@ async function salesView() {
   const per = {}; for (const s of live) per[s.therapist] = (per[s.therapist] || 0) + 1;
   const tile = (l, v) => `<div class="tile"><small>${l}</small><b class="n">${v}</b></div>`;
   $("#main").innerHTML = `<div class="salesv">
-    <div class="tiles">${tile("Customers", live.length)}${tile("Total sales", peso(sum(live)))}${tile("Cash", peso(by("cash")))}${tile("GCash", peso(by("gcash")))}${tile("Card", peso(by("card")))}${by("gift") ? tile("Gift certificate", peso(by("gift"))) : ""}</div>
+    <div class="tiles">${tile("Customers", live.length)}${tile("Total sales", peso(sum(live)))}${tile("Cash", peso(by("cash")))}${tile("Petty cash", peso(PETTY))}${tile("GCash", peso(by("gcash")))}${tile("Card", peso(by("card")))}${by("gift") ? tile("Gift certificate", peso(by("gift"))) : ""}</div>
     <div class="scols"><div class="card"><h2>Sales, newest first</h2>${!orders.length ? `<p class="muted">No sales yet today.</p>` : `<ul class="list srows">${orders.map(l => {
       const s = l[0], v = l.every(x => x.void), names = [...new Set(l.map(x => x.service))], tags = [l.length > 1 && `${l.length} people`, ...new Set(l.map(x => x.disc && DISC[x.disc])), s.where === "outbound" && "Outbound"].filter(Boolean);
       return `<li class="${v ? "void" : ""}"><span class="t n">${clock(s.at)}</span><div class="grow"><b>${esc(names.length === 1 && l.length > 1 ? `${names[0]} ×${l.length}` : names.join(", "))}</b>${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}
-        <small>${esc([...new Set(l.map(x => x.therapist))].join(", "))} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${v ? " · voided" : ""}</small></div><b class="n amt">${peso(sum(l))}</b>
+        <small>${l.some(x => x.customer) ? esc(l.map(x => x.customer).filter(Boolean).join(", ")) + " · " : ""}${esc([...new Set(l.map(x => x.therapist))].join(", "))} · ${PAY[s.pay]}${s.gift ? " " + esc(s.gift) : ""}${v ? " · voided" : ""}</small></div><b class="n amt">${peso(sum(l))}</b>
         ${v ? "<span></span>" : `<button class="btn danger small" data-void="${l.filter(x => !x.void).map(x => x.id).join(",")}" aria-label="Void ${esc(names.join(", "))}">Void</button>`}</li>`; }).join("")}</ul>`}</div>
     <div class="card"><h2>Customers per therapist</h2>${Object.keys(per).length ? `<ul class="list">${Object.entries(per).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<li><span class="grow">${esc(n)}</span><b class="n">${c}</b></li>`).join("")}</ul>` : `<p class="muted">None yet.</p>`}
       <p class="muted small">Voided sales are left out of every total.</p></div></div></div>`;
-  $("#main").onclick = async e => { const b = e.target.closest("[data-void]"); if (b && confirmTap(b, "Tap again to void")) { for (const id of b.dataset.void.split(",")) await api("POST", `sales/${id}/void`, {}); salesView(); } };
+  // Void asks the cashier to type why; the owner sees the reason on her sales list
+  $("#main").onclick = e => {
+    const b = e.target.closest("[data-void]"); if (!b || b.closest("li").querySelector(".vr")) return;
+    b.closest("li").insertAdjacentHTML("beforeend", `<form class="vr"><label class="sr" for="vr${b.dataset.void.slice(0, 8)}">Why void it?</label><input id="vr${b.dataset.void.slice(0, 8)}" required maxlength="100" placeholder="Why void it? e.g. wrong service" autocomplete="off"><button class="btn danger small">Void</button><p class="msg err" role="alert"></p></form>`);
+    const f = b.closest("li").querySelector(".vr"); f.querySelector("input").focus();
+    f.onsubmit = async ev => { ev.preventDefault(); f.querySelector("button").disabled = true;
+      try { for (const id of b.dataset.void.split(",")) await api("POST", `sales/${id}/void`, { reason: f.querySelector("input").value }); salesView(); }
+      catch (err) { f.querySelector(".msg").textContent = err.message; f.querySelector("button").disabled = false; } };
+  };
+}
+
+// ---------- Owner: Payday ----------
+// Every therapist is paid on Sunday for Monday to Sunday. One card each with the pay slip, and Mark as paid once the money is handed over.
+let payWeek = 0; // 0 = this week, 1 = last week
+async function payView() {
+  const monOf = x => addD(x, -((new Date(x + "T12:00:00Z").getUTCDay() + 6) % 7));
+  const mon = monOf(addD(bizDay(), -7 * payWeek)), sun = addD(mon, 6), short = x => fmt(x, { month: "short", day: "numeric" });
+  $("#main").innerHTML = `<p class="muted">Loading…</p>`;
+  const [r, paid] = await Promise.all([api("GET", `report?from=${mon}&to=${sun}`), api("GET", "payouts")]);
+  const done = Object.fromEntries(paid.filter(x => x.week === mon).map(x => [x.name, x]));
+  const total = r.pay.reduce((a, p) => a + p.total, 0), nPaid = r.pay.filter(p => done[p.name]).length;
+  // Pay slip: each day's customers and commission, plus the allowance on days in
+  const slip = p => { const ds = {}; for (const s of r.sales) if (!s.void && s.therapist === p.name) { const d = ds[s.day] ||= { n: 0, v: 0, c: 0 }; d.n++; d.v += s.price; d.c += s.commission || 0; }
+    for (const a of r.attendance) if ((a.names || []).includes(p.name)) ds[a.day] ||= { n: 0, v: 0, c: 0 };
+    return table(["Day", "Customers", "Sales", "Commission"], Object.keys(ds).sort().map(k => [fmt(k, { weekday: "short", month: "short", day: "numeric" }), ds[k].n, peso(ds[k].v), peso(ds[k].c)])); };
+  $("#main").innerHTML = `
+    <h2 class="ask">Payday · Sunday, ${fmt(sun, { month: "long", day: "numeric" })}</h2>
+    <div class="seg" role="group" aria-label="Week"><button type="button" data-w="0" aria-pressed="${!payWeek}">This week</button><button type="button" data-w="1" aria-pressed="${!!payWeek}">Last week</button></div>
+    <p class="muted">${short(mon)} to ${short(sun)}. Tap Mark as paid after handing over the money.</p>
+    ${r.pay.length ? r.pay.map(p => { const x = done[p.name]; return `<section class="card payc ${x ? "paid" : ""}" data-name="${esc(p.name)}">
+      <div class="emp-head"><b>${esc(p.name)}</b>${x ? `<span class="st g">✓ Paid ${fmt(x.at.slice(0, 10), { month: "short", day: "numeric" })}</span>` : `<span class="badge ${p.role}">${p.role === "out" ? "Stay-out" : "Stay-in"}</span>`}</div>
+      <dl class="sums">
+        <div><dt>${p.clients} ${p.clients === 1 ? "customer" : "customers"} · ${peso(p.sales)} sales</dt><dd class="n">${peso(p.commission)}</dd></div>
+        ${p.allowance ? `<div><dt>Allowance · ${p.days} ${p.days === 1 ? "day" : "days"} in</dt><dd class="n">${peso(p.allowance)}</dd></div>` : ""}
+        ${p.penalties ? `<div><dt>Penalty</dt><dd class="n neg">− ${peso(p.penalties)}</dd></div>` : ""}
+        <div class="total"><dt>To pay</dt><dd class="n">${peso(p.total)}</dd></div>
+        ${x && x.amount !== p.total ? `<div><dt>Paid ${peso(x.amount)}. Pay changed since then</dt><dd class="n neg">${p.total > x.amount ? "+ " : "− "}${peso(Math.abs(p.total - x.amount))}</dd></div>` : ""}</dl>
+      <details><summary>Show pay slip</summary>${slip(p)}</details>
+      ${x ? `<button class="btn ghost wide" data-undo="${esc(x.id)}">Not paid yet</button>` : `<button class="btn huge" data-paid>Mark as paid · ${peso(p.total)}</button>`}</section>`; }).join("")
+      + `<div class="card total-card"><b>Total this week</b><span><span class="st ${nPaid === r.pay.length ? "g" : "w"}">${nPaid} of ${r.pay.length} paid</span> <b class="n">${peso(total)}</b></span></div>`
+      : `<p class="muted">No customers this week yet.</p>`}`;
+  $("#main").onclick = async e => {
+    const w = e.target.closest("[data-w]"); if (w) { payWeek = +w.dataset.w; return payView(); }
+    const b = e.target.closest("button"), card = b?.closest("[data-name]"); if (!card) return;
+    const p = r.pay.find(x => x.name === card.dataset.name);
+    if ("paid" in b.dataset && confirmTap(b, `Tap again: paid ${peso(p.total)} to ${p.name}`)) { await api("PUT", `payouts/${mon}-${slug(p.name)}`, { week: mon, day: sun, name: p.name, amount: p.total, at: new Date().toISOString() }); payView(); }
+    if (b.dataset.undo && confirmTap(b, "Tap again to undo")) { await api("DELETE", "payouts/" + b.dataset.undo); payView(); }
+  };
 }
 
 // ---------- Owner: employees ----------
 async function staffView() {
-  const all = await api("GET", "employees"), now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
+  const [all, att] = await Promise.all([api("GET", "employees"), api("GET", "attendance")]), day = bizDay(), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
   const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   $("#main").innerHTML = `
     <h2 class="ask">Employees</h2>
+    <section class="card"><h2>Who's in today</h2><p class="muted">Tap each therapist who came in. Stay-out therapists get the ₱150 allowance for each day in.</p>
+      <div class="chk" role="group" aria-label="Who's in today">${now.filter(e => e.role === "in" || e.role === "out").map(e => `<button type="button" data-in="${esc(e.name)}" aria-pressed="${here.includes(e.name)}">${here.includes(e.name) ? "✓ " : ""}${esc(e.name)}</button>`).join("")}</div></section>
     ${now.length ? now.map(e => `<section class="card emp" data-id="${esc(e.id)}"><div class="emp-head"><b>${esc(e.name)}</b><span class="badge ${e.role}">${ROLE[e.role]?.[0] || e.role}</span></div>
       <details><summary>Change role or remove</summary>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger wide" data-rm>Remove ${esc(e.name)}</button></details></section>`).join("") : `<p class="muted">No employees yet.</p>`}
     <form class="card" id="adde"><h2>Add an employee</h2><label for="en">Name</label><input id="en" required maxlength="60" autocomplete="off">
@@ -378,6 +501,7 @@ async function staffView() {
   const save = e => api("PUT", "employees/" + e.id, e);
   $("#main").onclick = async ev => {
     const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.in) { const n = b.dataset.in, names = here.includes(n) ? here.filter(x => x !== n) : [...here, n]; await api("PUT", "attendance/" + day, { day, names }); return staffView(); }
     const card = b.closest("[data-id]"), emp = card && all.find(x => x.id === card.dataset.id);
     if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
     if (b.dataset.role && emp) { await save({ ...emp, role: b.dataset.role }); return staffView(); }
@@ -402,7 +526,7 @@ const yearBack = x => (+x.slice(0, 4) - 1) + x.slice(4).replace("02-29", "02-28"
 const fmt = (x, o) => new Date(x + "T12:00:00Z").toLocaleDateString("en-PH", { timeZone: "UTC", ...o });
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-let rp = { by: "month", at: bizDay() };
+let rp = { by: "month", at: bizDay(), sub: "ov" };
 function span(by, at) {
   if (by === "week") { const f = addD(at, -((new Date(at + "T12:00:00Z").getUTCDay() + 6) % 7)); return [f, addD(f, 6)]; }
   if (by === "month") return [at.slice(0, 7) + "-01", lastDay(at.slice(0, 7))];
@@ -432,10 +556,12 @@ const change = (now, then, what) => then > 0 ? `<small class="${now >= then ? "u
 async function reportsView() {
   const [from, to] = span(rp.by, rp.at), now = bizDay(), isNow = to >= now;
   $("#main").innerHTML = `<div class="seg four" role="group" aria-label="Show">${[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]].map(([k, l]) => `<button type="button" data-by="${k}" aria-pressed="${rp.by === k}">${l}</button>`).join("")}</div>
-    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div id="dash"><p class="muted">Loading…</p></div>`;
+    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div class="subtabs" role="group" aria-label="Section">${[["ov", "Overview"], ["staff", "Staff"], ["svc", "Services"], ["money", "Money"]].map(([k, l]) => `<button type="button" data-sub="${k}" aria-pressed="${rp.sub === k}">${l}</button>`).join("")}</div><div id="dash" data-sub="${rp.sub}"><p class="muted">Loading…</p></div>`;
   $("#main").onclick = e => {
     const by = e.target.closest("[data-by]"), mv = e.target.closest("[data-m]");
-    if (by) { rp = { by: by.dataset.by, at: now }; reportsView(); }
+    const sb = e.target.closest("[data-sub]");
+    if (sb) { rp.sub = sb.dataset.sub; $("#dash").dataset.sub = rp.sub; document.querySelectorAll(".subtabs button").forEach(x => x.setAttribute("aria-pressed", x === sb)); }
+    if (by) { rp = { ...rp, by: by.dataset.by, at: now }; reportsView(); }
     if (mv) { const dir = +mv.dataset.m, [y, m] = rp.at.split("-").map(Number);
       rp.at = rp.by === "week" ? addD(rp.at, 7 * dir) : rp.by === "month" ? new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10) : `${y + dir}-01-01`; reportsView(); }
   };
@@ -450,7 +576,7 @@ async function reportsView() {
   let bars;
   // Each bar carries its details for the hover/tap box: sales, clients, per client, expenses, left over
   const info = (title, x) => ({ title, rows: [["Sales", peso(x.sales)], ["Clients", x.known === false || x.unknown ? "–" : x.clients], ["Per client", x.clients && !x.unknown && x.known !== false ? peso(x.sales / x.clients) : "–"],
-    ...(x.exp ? [["Expenses", peso(x.exp)], ["Left over", peso(x.sales - x.exp)]] : [])] });
+    ...(x.exp ? [["Expenses", peso(x.exp)], ["Profit", peso(x.sales - x.exp)]] : [])] });
   if (rp.by === "week" || rp.by === "month") {
     const n = rp.by === "week" ? 7 : +to.slice(8);
     bars = Array.from({ length: n }, (_, i) => { const k = addD(from, i), x = days[k] || { sales: 0, clients: 0, exp: 0 };
@@ -477,7 +603,7 @@ async function reportsView() {
     const y = {}; for (const x of Object.values(days)) { const r = y[x.day.slice(0, 4)] ||= { sales: 0, clients: 0, gap: false, exp: 0, cs: 0, nocost: false }; r.sales += x.sales; r.clients += x.clients; if (!x.known) r.gap = true; if (x.costs) { r.exp += x.exp; r.cs += x.sales; } else r.nocost = true; }
     for (const s of sales) if (y[s.day.slice(0, 4)]) y[s.day.slice(0, 4)].exp += s.commission || 0; // ponytail: commission only, the stay-out allowance is left out of the yearly table
     const ks = Object.keys(y).sort();
-    years = `<div class="card scroll"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Left over"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
+    years = `<div class="card scroll" data-sec="ov"><h2>Year by year</h2>${table(["Year", "Clients", "Sales", "Change", "Expenses", "Profit"], ks.map((k, i) => [k + (k === now.slice(0, 4) ? " (so far)" : ""), y[k].clients ? y[k].clients.toLocaleString("en-PH") + (y[k].gap ? "*" : "") : "–", peso(y[k].sales), i && y[ks[i - 1]].sales && k !== now.slice(0, 4) && ks[i - 1] !== START.slice(0, 4) ? `${y[k].sales >= y[ks[i - 1]].sales ? "+" : "−"}${Math.abs(Math.round((y[k].sales / y[ks[i - 1]].sales - 1) * 100))}%` : "–", y[k].exp ? peso(y[k].exp) + (y[k].nocost ? "*" : "") : "–", y[k].exp ? peso(y[k].cs - y[k].exp) : "–"]))}</div>`;
   }
   $("#dash").innerHTML = `
     <div class="kpis">
@@ -487,24 +613,24 @@ async function reportsView() {
       <div class="kpi"><span>Per open day</span><b class="n">${t.open ? peso(t.sales / t.open) : "–"}</b></div>
       ${costs ? `<div class="kpi"><span>Expenses</span><b class="n">${peso(t.exp)}</b>${compare && before.exp ? change(t.exp, before.exp, what) : ""}</div>
       ${app ? `<div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>` : ""}
-      <div class="kpi"><span>Left over${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
+      <div class="kpi"><span>Profit${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
     </div>
-    <div class="card"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
+    <div class="card" data-sec="ov"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
     ${years}
-    <div class="split">
+    <div class="split" data-sec="ov">
       ${rp.by === "week" ? "" : `<div class="card"><h2>Best days of the week</h2><p class="muted">Average sales on an open day</p><ul class="meters">${WEEKDAYS.map((n, i) => meter(n, wkAvg[i], wkMax, wkAvg[i] ? peso(wkAvg[i]) : "–", wkAvg[i] === wkMax && wkMax > 0)).join("")}</ul></div>`}
       ${hrMax ? `<div class="card"><h2>Busiest hours</h2><p class="muted">Customers by the hour they paid</p><ul class="meters">${Object.keys(hrs).map(Number).sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)).map(h => meter(hour(h), hrs[h], hrMax, hrs[h], hrs[h] === hrMax)).join("")}</ul></div>` : ""}
     </div>
-    ${app ? `<div class="card scroll"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
+    ${app ? `<div class="card scroll" data-sec="staff"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
     <div class="split">
-      <div class="card scroll"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
-      <div class="card scroll"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
-      <div class="card scroll"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
-      <div class="card scroll"><h2>Senior and PWD discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
-      <div class="card scroll"><h2>At BodyWorks or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
-    </div>` : `<p class="muted">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
-    ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
-    <p class="muted" style="font-size:.9rem">Left over is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Left over." : ""} Voided sales are left out.</p>`;
+      <div class="card scroll" data-sec="svc"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll" data-sec="money"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
+      <div class="card scroll" data-sec="money"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
+      <div class="card scroll" data-sec="svc"><h2>Discounts</h2>${table(["Type", "Count", "Discount given"], group("disc").filter(([k]) => k !== "shop").map(([k, r]) => [DISC[k] || k, r.n, peso(sales.filter(s => s.disc === k).reduce((a, s) => a + (s.list - s.price), 0))]))}</div>
+      <div class="card scroll" data-sec="svc"><h2>In house or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
+    </div>` : `<p class="muted" data-sec="staff svc">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
+    ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll" data-sec="money"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
+    <p class="muted" style="font-size:.9rem">Profit is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Profit." : ""} Voided sales are left out.</p>`;
 }
 // Bar chart. Hover (or tap on a phone) shows that bar's details in a box; each bar's hit area is its full column.
 function chart(items) {
@@ -534,6 +660,58 @@ function table(head, rows) {
 }
 // One series, so one hue and no legend. Each bar has a hover/long-press title; the Day by day table is the text view.
 
+// ---------- Reservations (owner books, cashier sees) ----------
+// A month calendar with the number of bookings per day; tap a day to see its time slots.
+// Times run from noon to 1:30 AM, and a time after midnight belongs to the same business day.
+const SLOTS = Array.from({ length: 28 }, (_, i) => { const m = 12 * 60 + i * 30, h = Math.floor(m / 60) % 24; return `${String(h).padStart(2, "0")}:${m % 60 ? "30" : "00"}`; });
+const slotKey = t => (+t.slice(0, 2) + 12) % 24 * 60 + +t.slice(3); // noon first, 1:30 AM last
+const hhmm = t => { const h = +t.slice(0, 2); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? "AM" : "PM"}`; };
+let rsvDay = null;
+async function reservationsView() {
+  const owner = me.role === "owner", today = bizDay(), sel = rsvDay || today, m = sel.slice(0, 7), from = m + "-01", to = lastDay(m);
+  const [list, svcs, emps] = await Promise.all([api("GET", `reservations?from=${from}&to=${to}`), owner ? api("GET", "services") : null, owner ? api("GET", "employees") : null]);
+  const per = list.filter(r => !r.cancelled).reduce((o, r) => ((o[r.day] ||= []).push(r), o), {}), lead = (new Date(from + "T12:00:00Z").getUTCDay() + 6) % 7, n = +to.slice(8);
+  const cells = [...Array(lead).fill(""), ...Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, "0")}`)];
+  const day = list.filter(r => r.day === sel).sort((a, b) => slotKey(a.time) - slotKey(b.time));
+  const move = k => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + k, 1)).toISOString().slice(0, 10);
+  $("#main").innerHTML = `<div class="rsv">
+    <section class="card cal"><div class="monthnav"><button class="btn ghost" data-mv="${move(-1)}" aria-label="Month before">‹</button><h2 aria-live="polite">${fmt(from, { month: "long", year: "numeric" })}</h2><button class="btn ghost" data-mv="${move(1)}" aria-label="Month after">›</button></div>
+      <div class="grid7">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(w => `<span class="wd">${w}</span>`).join("")}
+      ${cells.map(c => c ? `<button class="dc${c === sel ? " on" : ""}${c === today ? " today" : ""}${c < today ? " past" : ""}" data-day="${c}" aria-pressed="${c === sel}" aria-label="${fmt(c, { weekday: "long", month: "long", day: "numeric" })}${per[c] ? ", " + per[c].length + " booked" : ""}"><b>${+c.slice(8)}</b>${per[c] ? `<i>${per[c].length}</i>` : ""}</button>` : "<span></span>").join("")}</div></section>
+    <section class="card"><h2>${sel === today ? "Today, " : ""}${longDate(sel)}</h2>
+      ${day.length ? `<ul class="list slots">${day.map(r => `<li${r.cancelled ? ' class="cx"' : ""}><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}${r.cancelled ? `<br><b class="cxr">Cancelled${r.cancelled.reason ? ": " + esc(r.cancelled.reason) : ""}</b>` : ""}</div>${owner && !r.cancelled ? `<button class="btn danger small" data-cx="${esc(r.id)}">Cancel</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No bookings this day.</p>`}</section>
+    ${owner ? `<form class="card" id="rf"><h2>Add a booking on ${fmt(sel, { month: "long", day: "numeric" })}</h2>
+      <label for="rc">Reservation under</label><input id="rc" required maxlength="60" autocomplete="off">
+      <label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off">
+      <div class="row2"><div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
+        <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div></div>
+      <label for="rs">Service</label><select id="rs" required>${svcs.filter(s => s.active !== false).sort((a, b) => a.price - b.price).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${peso(s.price)}</option>`).join("")}</select>
+      <div id="rws"></div>
+      <label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204, prefers strong pressure" autocomplete="off">
+      <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save booking</button></form>` : ""}</div>`;
+  $("#main").onclick = async e => {
+    const b = e.target.closest("[data-day],[data-mv]"); if (b) { rsvDay = b.dataset.day || b.dataset.mv; return reservationsView(); }
+    // Cancel asks why; the booking stays on the calendar, crossed out
+    const x = e.target.closest("[data-cx]"); if (!x || x.closest("li").querySelector(".vr")) return;
+    x.closest("li").insertAdjacentHTML("beforeend", `<form class="vr"><label class="sr" for="cx${esc(x.dataset.cx.slice(0, 8))}">Why cancel it?</label><input id="cx${esc(x.dataset.cx.slice(0, 8))}" maxlength="100" placeholder="Why? e.g. customer called, sick" autocomplete="off"><button class="btn danger small">Cancel booking</button><p class="msg err" role="alert"></p></form>`);
+    const f = x.closest("li").querySelector(".vr"); f.querySelector("input").focus();
+    f.onsubmit = async ev => { ev.preventDefault(); f.querySelector("button").disabled = true;
+      try { await api("POST", `reservations/${x.dataset.cx}/cancel`, { reason: f.querySelector("input").value }); reservationsView(); }
+      catch (err) { f.querySelector(".msg").textContent = err.message; f.querySelector("button").disabled = false; } };
+  };
+  // One therapist picker per person, so a couple or group can each have their own
+  const ths = owner && emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
+  const pickers = () => { const n = +$("#rn").value, keep = [...document.querySelectorAll("#rws select")].map(x => x.value);
+    $("#rws").innerHTML = Array.from({ length: n }, (_, i) => `<label for="rw${i}">Therapist${n > 1 ? " for person " + (i + 1) : ""}</label><select id="rw${i}"><option value="">Any therapist</option>${ths.map(t => `<option value="${esc(t.id)}"${keep[i] === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select>`).join(""); };
+  if (owner) { pickers(); $("#rn").onchange = pickers; }
+  if (owner) $("#rf").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("PUT", "reservations/" + crypto.randomUUID(), { day: sel, time: $("#rt").value, customer: $("#rc").value, phone: $("#rp").value, people: +$("#rn").value, service: $("#rs").value, therapists: [...document.querySelectorAll("#rws select")].map(x => x.value), note: $("#rnote").value });
+      done("Booking saved", `${esc($("#rc").value)} · ${fmt(sel, { month: "short", day: "numeric" })}, ${hhmm($("#rt").value)}`); reservationsView(); }
+    catch (err) { $("#rerr").textContent = err.message; }
+  };
+}
+
 // ---------- Owner: settings ----------
 async function settingsView() {
   const [services, employees, gifts, penalties] = await Promise.all(["services", "employees", "gifts", "penalties"].map(c => api("GET", c)));
@@ -548,10 +726,10 @@ async function settingsView() {
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
         <div><label for="pr">Reason</label><select id="pr"><option>Absent</option><option>Violation</option></select></div><button class="btn">Add</button></form>
       ${recentPen.length ? `<ul class="list">${recentPen.map(p => `<li><div class="grow"><b>${esc(p.therapist)}</b><br><span class="muted">${p.day} · ${esc(p.reason)}</span></div><span class="n">${peso(p.amount)}</span><button class="btn danger small" data-pen="${p.id}">Remove</button></li>`).join("")}</ul>` : ""}</div>
-    <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again.</p>
+    <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again. Extra 30 min is the price of each 30 minutes more on that massage, up to 2½ hours (0 means only the normal length).</p>
       ${services.length ? "" : `<button class="btn ghost" id="menu">Load the menu from the website</button>`}
-      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th>On sale</th></tr></thead><tbody>
-      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
+      <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th class="r">Extra 30 min</th><th>On sale</th></tr></thead><tbody>
+      ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td class="r"><input aria-label="Price of 30 more minutes on ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${ext30Of(s)}" data-f="ext30" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
       </tbody></table></div>
       <form class="row" id="addsvc" style="margin-top:12px"><div><label for="sn">New service</label><input id="sn" required maxlength="80"></div><div><label for="sp">Price</label><input id="sp" type="number" min="0" required></div><div><label for="sg">Group</label><input id="sg" maxlength="40" placeholder="One hour"></div><button class="btn">Add</button></form></div>
     <div class="card"><h2>Gift certificates</h2><p class="muted n">${gifts.filter(g => g.status === "active").length} active · ${gifts.filter(g => g.status === "used").length} used</p>
@@ -578,8 +756,15 @@ async function settingsView() {
     settingsView(); };
 }
 
-// The owner's Today screen refreshes itself every minute and when she comes back to the app, so new sales show without reloading
-setInterval(() => tab === "today" && !document.hidden && todayView(true), 60e3);
-document.addEventListener("visibilitychange", () => tab === "today" && !document.hidden && todayView(true));
+// Every screen that shows shared data fetches it again every 30 seconds and when the app comes back to the front,
+// so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
+async function refresh() {
+  if (document.hidden || !me) return;
+  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
+  if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
+  if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
+}
+setInterval(() => refresh().catch(() => {}), 30e3);
+document.addEventListener("visibilitychange", () => refresh().catch(() => {}));
 
 start();
