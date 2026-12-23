@@ -46,8 +46,10 @@ const EXP = [
 const MENU = [["Swedish massage", 500, "One hour"], ["Dry body massage", 550, "One hour"], ["Aromatherapy massage", 550, "One hour"], ["Foot massage", 500, "One hour"], ["Foot scrub", 550, "One hour"],
   ["Ventosa massage", 1000, "Specialty"], ["Hot stone massage", 1000, "Specialty"], ["Herbal massage", 1000, "Specialty"], ["BodyWorks foot treatment", 750, "Packages"], ["BodyWorks whole body treatment", 1100, "Packages"]];
 
+let version, stale = false; // the deploy this page came from, and whether a newer one is live
 async function api(method, path, body) {
   const r = await fetch("/api/" + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body && JSON.stringify(body) });
+  const v = r.headers.get("x-version"); if (v) { version ||= v; stale = v !== version; }
   if (r.status === 401 && path !== "login") { login(); throw new Error("Please sign in again"); }
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.status === 204 ? null : r.json();
@@ -65,7 +67,7 @@ async function start() {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
     $("#ctabs")?.remove(); // start() can run twice (for example a double tap on Sign in), so never add the tabs twice
-    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings</button></nav>`);
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="newn" role="status"></span></button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
       <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
@@ -408,7 +410,15 @@ async function sell() {
   } catch (e) { $("#pmsg").textContent = e.message; paint(); }
 }
 // Customers and sales so far today, in the top bar
+// The red count on the corner of the cashier's Bookings tab. It stays until someone taps "Got it" on the Bookings screen.
+// Kept on this tablet as the time of the newest booking seen (the server's time, so a wrong tablet clock can't hide one).
+const unseen = () => (pos?.booked || []).filter(r => r.created > (localStorage.bookingsSeen || "")).sort((a, b) => a.created < b.created ? 1 : -1);
+function badge() {
+  const b = $("#newn"), n = unseen().length; if (!b || b.dataset.n === String(n)) return;
+  b.dataset.n = n; b.innerHTML = n ? `<b>${n > 9 ? "9+" : n}</b><span class="sr"> new booking${n > 1 ? "s" : ""}</span>` : "";
+}
 function stats() {
+  badge();
   const live = pos.sales.filter(s => !s.void);
   $("#ccust").textContent = live.length; $("#csales").textContent = peso(live.reduce((a, s) => a + s.price, 0));
 }
@@ -669,12 +679,14 @@ const hhmm = t => { const h = +t.slice(0, 2); return `${h % 12 || 12}:${t.slice(
 let rsvDay = null;
 async function reservationsView() {
   const owner = me.role === "owner", today = bizDay(), sel = rsvDay || today, m = sel.slice(0, 7), from = m + "-01", to = lastDay(m);
-  const [list, svcs, emps] = await Promise.all([api("GET", `reservations?from=${from}&to=${to}`), owner ? api("GET", "services") : null, owner ? api("GET", "employees") : null]);
+  const [list, svcs, emps] = await Promise.all([api("GET", `reservations?from=${from}&to=${to}`), owner ? api("GET", "services") : null, owner ? api("GET", "employees") : null, owner ? null : api("GET", "pos").then(p => { pos = p; stats(); })]);
+  const fresh = owner ? [] : unseen();
   const per = list.filter(r => !r.cancelled).reduce((o, r) => ((o[r.day] ||= []).push(r), o), {}), lead = (new Date(from + "T12:00:00Z").getUTCDay() + 6) % 7, n = +to.slice(8);
   const cells = [...Array(lead).fill(""), ...Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, "0")}`)];
   const day = list.filter(r => r.day === sel).sort((a, b) => slotKey(a.time) - slotKey(b.time));
   const move = k => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + k, 1)).toISOString().slice(0, 10);
-  $("#main").innerHTML = `<div class="rsv">
+  $("#main").innerHTML = `${fresh.length ? `<section class="card newbk"><div class="row"><h2>${fresh.length} new booking${fresh.length > 1 ? "s" : ""}</h2><button class="btn" id="gotit">Got it</button></div>
+    ${fresh.map(r => `<button class="nb" data-day="${esc(r.day)}"><b>${esc(r.customer)}${r.people > 1 ? ` (${r.people})` : ""}</b><span>${fmt(r.day, { weekday: "short", month: "short", day: "numeric" })}, ${hhmm(r.time)} · ${esc(r.serviceName)}</span></button>`).join("")}</section>` : ""}<div class="rsv">
     <section class="card cal"><div class="monthnav"><button class="btn ghost" data-mv="${move(-1)}" aria-label="Month before">‹</button><h2 aria-live="polite">${fmt(from, { month: "long", year: "numeric" })}</h2><button class="btn ghost" data-mv="${move(1)}" aria-label="Month after">›</button></div>
       <div class="grid7">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(w => `<span class="wd">${w}</span>`).join("")}
       ${cells.map(c => c ? `<button class="dc${c === sel ? " on" : ""}${c === today ? " today" : ""}${c < today ? " past" : ""}" data-day="${c}" aria-pressed="${c === sel}" aria-label="${fmt(c, { weekday: "long", month: "long", day: "numeric" })}${per[c] ? ", " + per[c].length + " booked" : ""}"><b>${+c.slice(8)}</b>${per[c] ? `<i>${per[c].length}</i>` : ""}</button>` : "<span></span>").join("")}</div></section>
@@ -690,6 +702,7 @@ async function reservationsView() {
       <label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204, prefers strong pressure" autocomplete="off">
       <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save booking</button></form>` : ""}</div>`;
   $("#main").onclick = async e => {
+    if (e.target.id === "gotit") { localStorage.bookingsSeen = fresh[0].created; return reservationsView(); }
     const b = e.target.closest("[data-day],[data-mv]"); if (b) { rsvDay = b.dataset.day || b.dataset.mv; return reservationsView(); }
     // Cancel asks why; the booking stays on the calendar, crossed out
     const x = e.target.closest("[data-cx]"); if (!x || x.closest("li").querySelector(".vr")) return;
@@ -758,8 +771,11 @@ async function settingsView() {
 
 // Every screen that shows shared data fetches it again every 30 seconds and when the app comes back to the front,
 // so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
+// After an update goes live the screen reloads itself too, but never in the middle of an order or while someone is typing.
 async function refresh() {
   if (document.hidden || !me) return;
+  const typing = document.activeElement?.matches("input, select, textarea") || $("details[open]");
+  if (stale && !typing && !(tab === "pos" && (order.length || pick.service || openId))) return location.reload();
   if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
   if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
   if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();

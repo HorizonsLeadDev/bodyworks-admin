@@ -106,7 +106,7 @@ async function api(req, env, me, col, id, sub, url) {
 
   // POS data for both roles: what can be sold, who can do it, and today's sales (without commissions)
   if (col === "pos" && method === "GET") {
-    const day = businessDay();
+    const day = businessDay(), ahead = await byDay(env, "reservations", day, "9999-12-31");
     return json({
       day,
       services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s), ext30: ext30Of(s) })),
@@ -114,7 +114,9 @@ async function api(req, env, me, col, id, sub, url) {
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
-      reservations: await byDay(env, "reservations", day, day),
+      reservations: ahead.filter(r => r.day === day),
+      // Every booking still to come, with when it was made: the red count on the POS is the ones nobody has tapped "Got it" on
+      booked: ahead.filter(r => r.created && !r.cancelled).map(({ id, created, day, time, customer, people, serviceName }) => ({ id, created, day, time, customer, people, serviceName })),
     });
   }
 
@@ -223,7 +225,7 @@ async function api(req, env, me, col, id, sub, url) {
     const people = Math.min(Math.max(+d.people || 1, 1), 10), ids = (Array.isArray(d.therapists) ? d.therapists : [d.therapist]).slice(0, people), therapists = [];
     for (const t of ids) { const th = t ? await get(env, "employees", str(t, 64)) : null; therapists.push(isTherapist(th) ? { id: str(t, 64), name: th.name } : null); }
     const who = therapists.some(Boolean) ? therapists.map(t => t?.name || "any").join(", ") : "";
-    await put(env, "reservations", id, { day: d.day, time, customer, phone: str(d.phone, 30), service: str(d.service, 64), serviceName: svc.name, mins: minsOf(svc),
+    await put(env, "reservations", id, { created: new Date().toISOString(), day: d.day, time, customer, phone: str(d.phone, 30), service: str(d.service, 64), serviceName: svc.name, mins: minsOf(svc),
       therapists, ...(therapists[0] && { therapist: therapists[0].id }), ...(who && { who }), people, note: str(d.note, 200) });
     return ok();
   }
@@ -277,7 +279,11 @@ export default {
     if (col === "logout" && req.method === "POST") { const t = tokenOf(req); if (t) await del(env, "sessions", await sha(t)); return new Response(null, { status: 204, headers: { "set-cookie": cookie("", 0) } }); }
     const me = await session(req, env);
     if (!me) return fail("Sign in required", 401);
-    try { return await api(req, env, me, col, id, sub, url); }
+    try {
+      const res = await api(req, env, me, col, id, sub, url);
+      if (env.VERSION?.id) res.headers.set("x-version", env.VERSION.id); // changes with every deploy, so open screens know to reload
+      return res;
+    }
     catch (e) { if (e === 0 || e instanceof SyntaxError) return fail("Bad document", 400); throw e; }
   },
 };

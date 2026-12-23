@@ -171,6 +171,16 @@ assert.equal(await st("PUT", "reservations/r1", cash, rv), 403);
 assert.equal(await st("PUT", "reservations/r1", boss, { ...rv, time: "3pm" }), 400);
 assert.equal(await st("PUT", "reservations/r1", boss, rv), 204);
 assert.deepEqual((await get("reservations?from=2026-12-01&to=2026-12-31", cash)).map(r => [r.customer, r.time, r.serviceName, r.who, r.people]), [["Mrs. Lim", "15:30", "Swedish massage", "Ana", 2]]);
+// The red count on the POS: bookings from today on carry when they were made; cancelled and past ones don't ring
+const ahead = businessDay(Date.now() + 5 * 864e5), bk = async () => (await get("pos", cash)).booked.map(r => r.id);
+assert.equal(await st("PUT", "reservations/n1", boss, { ...rv, day: ahead }), 204);
+assert.equal(await st("PUT", "reservations/n2", boss, { ...rv, day: "2020-01-01" }), 204);
+assert.ok((await bk()).includes("n1") && !(await bk()).includes("n2"));
+assert.ok(Date.parse((await get("pos", cash)).booked.find(r => r.id === "n1").created) > Date.now() - 6e4);
+assert.equal(await st("POST", "reservations/n1/cancel", boss, {}), 204);
+assert.ok(!(await bk()).includes("n1"));
+// Every answer names the running deploy, so open screens can reload after an update
+env.VERSION = { id: "v1" }; assert.equal((await raw("GET", "me", cash)).headers.get("x-version"), "v1"); delete env.VERSION;
 assert.equal(await st("POST", "reservations/r1/cancel", cash, { reason: "x" }), 403);
 assert.equal(await st("PUT", "reservations/r2", boss, { ...rv, therapist: undefined, therapists: ["ana", "", "bea"], people: 3 }), 204);
 assert.deepEqual((await get("reservations?from=2026-12-24&to=2026-12-24", cash)).find(r => r.id === "r2").who, "Ana, any, Bea");
