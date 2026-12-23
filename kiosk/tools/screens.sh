@@ -110,13 +110,11 @@ for i in 1 2 3 4 5; do adb shell input tap 60 60; done
 sleep 2; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
 sleep 3; tap_id url; adb shell input keyevent KEYCODE_MOVE_END
 adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
-adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/gum/"
-adb shell input keyevent KEYCODE_ESCAPE # hides the keyboard, which covers Save
+adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/canvas/"
+sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard, which covers Save
 shot 13-camera-address 1
-tap_id save; sleep 10
-shot 14-camera-page 1
-tap_text "Open camera"; sleep 6
-shot 15-camera-on 1
+tap_id save # this demo opens the camera by itself
+shot 14-camera-on 15
 echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Active Camera Clients|Client Package Name|horizons" | head -5
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60

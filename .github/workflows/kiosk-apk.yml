@@ -70,7 +70,7 @@ jobs:
         with:
           name: kiosk-screens
           path: shots/
-      # Small copies of the camera screens in the log, for checking without downloading the artifact
+      # The camera screens in the log too, for checking without downloading the artifact
       - name: Camera screens in the log
         if: always()
-        run: for f in shots/2b*.png shots/1[345]*.png; do echo "SHOT $f"; convert "$f" -resize 700x -quality 60 jpg:- | base64 -w0; echo; done
+        run: for f in shots/13*.png shots/14*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
