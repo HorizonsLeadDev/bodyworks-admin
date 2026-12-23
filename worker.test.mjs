@@ -171,7 +171,7 @@ assert.equal(await st("PUT", "reservations/r1", cash, rv), 403);
 assert.equal(await st("PUT", "reservations/r1", boss, { ...rv, time: "3pm" }), 400);
 assert.equal(await st("PUT", "reservations/r1", boss, rv), 204);
 assert.deepEqual((await get("reservations?from=2026-12-01&to=2026-12-31", cash)).map(r => [r.customer, r.time, r.serviceName, r.who, r.people]), [["Mrs. Lim", "15:30", "Swedish massage", "Ana", 2]]);
-// The POS bell: bookings from today on carry when they were made; cancelled and past ones don't ring
+// The red count on the POS: bookings from today on carry when they were made; cancelled and past ones don't ring
 const ahead = businessDay(Date.now() + 5 * 864e5), bk = async () => (await get("pos", cash)).booked.map(r => r.id);
 assert.equal(await st("PUT", "reservations/n1", boss, { ...rv, day: ahead }), 204);
 assert.equal(await st("PUT", "reservations/n2", boss, { ...rv, day: "2020-01-01" }), 204);

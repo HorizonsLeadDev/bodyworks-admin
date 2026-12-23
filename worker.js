@@ -115,7 +115,7 @@ async function api(req, env, me, col, id, sub, url) {
       therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
       reservations: ahead.filter(r => r.day === day),
-      // Every booking still to come, with when it was made: the POS bell counts the ones nobody has tapped "Got it" on
+      // Every booking still to come, with when it was made: the red count on the POS is the ones nobody has tapped "Got it" on
       booked: ahead.filter(r => r.created && !r.cancelled).map(({ id, created, day, time, customer, people, serviceName }) => ({ id, created, day, time, customer, people, serviceName })),
     });
   }

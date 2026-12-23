@@ -32,7 +32,6 @@ const ICONS = {
   pencil: '<path d="m4 20 1-5L16 4l4 4L9 19zM14 6l4 4"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   rsv: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
-  bell: '<path d="M12 2.5a1.5 1.5 0 0 0-1.5 1.5v.7A6 6 0 0 0 6 10.5V15l-1.6 1.6a.8.8 0 0 0 .6 1.4h14a.8.8 0 0 0 .6-1.4L18 15v-4.5a6 6 0 0 0-4.5-5.8V4A1.5 1.5 0 0 0 12 2.5zM9.5 19.5a2.5 2.5 0 0 0 5 0z"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
 };
 const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -68,7 +67,7 @@ async function start() {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
     $("#ctabs")?.remove(); // start() can run twice (for example a double tap on Sign in), so never add the tabs twice
-    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="bell" role="status"></span></button></nav>`);
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="newn" role="status"></span></button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
       <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
@@ -411,15 +410,15 @@ async function sell() {
   } catch (e) { $("#pmsg").textContent = e.message; paint(); }
 }
 // Customers and sales so far today, in the top bar
-// The bell on the cashier's Bookings tab: a red count that stays until someone taps "Got it" on the Bookings screen.
+// The red count on the corner of the cashier's Bookings tab. It stays until someone taps "Got it" on the Bookings screen.
 // Kept on this tablet as the time of the newest booking seen (the server's time, so a wrong tablet clock can't hide one).
 const unseen = () => (pos?.booked || []).filter(r => r.created > (localStorage.bookingsSeen || "")).sort((a, b) => a.created < b.created ? 1 : -1);
-function bell() {
-  const b = $("#bell"), n = unseen().length; if (!b || b.dataset.n === String(n)) return;
-  b.dataset.n = n; b.innerHTML = n ? `${ic("bell")}<b>${n > 9 ? "9+" : n}</b><span class="sr"> new booking${n > 1 ? "s" : ""}</span>` : "";
+function badge() {
+  const b = $("#newn"), n = unseen().length; if (!b || b.dataset.n === String(n)) return;
+  b.dataset.n = n; b.innerHTML = n ? `<b>${n > 9 ? "9+" : n}</b><span class="sr"> new booking${n > 1 ? "s" : ""}</span>` : "";
 }
 function stats() {
-  bell();
+  badge();
   const live = pos.sales.filter(s => !s.void);
   $("#ccust").textContent = live.length; $("#csales").textContent = peso(live.reduce((a, s) => a + s.price, 0));
 }

@@ -3,7 +3,7 @@
 Internal app for BodyWorks Massage, separate from the public site (repo bodyworks-website).
 
 - **POS** for the cashier, landscape tablet first (stacks on a phone): services and therapists on the left, the order on the right. Pick a service and therapist ("＋ Add" for more people in one order), then **Start massage** when it begins: it shows under In progress and the therapist shows "Busy until" (start + the service minutes set in Settings). At the end tap it, pick the payment (cash shows the change to give), and record the sale. A sale can also be recorded straight away. Where is In house or Outbound (home or hotel). The top bar shows the time and today's customers and sales; the Today's sales tab shows totals by payment and lets the cashier void today's mistakes.
-- **New booking bell**: a red count on the POS Bookings tab, within 30 seconds of the owner saving a booking. It stays until someone taps "Got it".
+- **New booking count**: a red number on the corner of the POS Bookings tab, within 30 seconds of the owner saving a booking. It stays until someone taps "Got it".
 - **Updates reach open screens by themselves**: every API answer carries the deploy id (`x-version`), and a screen on an older one reloads when nobody is typing or building an order.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
