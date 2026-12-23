@@ -102,5 +102,20 @@ until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3
 shot 12-after-reboot 25
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
 
+# Camera: allowed by device owner without a question, and works for the POS address only.
+# A public camera demo stands in for the POS address, because the real page needs a sign-in.
+echo "CAMERA PERMISSION:"; adb shell dumpsys package $PKG | grep "permission.CAMERA: granted"
+for i in 1 2 3 4 5; do adb shell input tap 60 60; done
+sleep 2; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
+sleep 3; tap_id url; adb shell input keyevent KEYCODE_MOVE_END
+adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' $(seq 60))
+adb shell input text "https://webrtc.github.io/samples/src/content/getusermedia/gum/"
+shot 13-camera-address 1
+tap_id save; sleep 10
+shot 14-camera-page 1
+tap_text "Open camera"; sleep 6
+shot 15-camera-on 1
+echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Active Camera Clients|Client Package Name|horizons" | head -5
+
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60
 exit 0

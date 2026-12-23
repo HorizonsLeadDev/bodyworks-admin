@@ -3,7 +3,7 @@
 A small Android app that turns the shop's Samsung tablet into a POS-only device. It shows the POS (admin.bodyworkscebu.com) full screen and locks the tablet to it. It replaces Fully Kiosk. It is installed from an APK, not from Google Play.
 
 - **Splash** in Horizons Blue while the POS loads, and "No internet, retrying…" when Wi-Fi is down (it retries every 5 seconds).
-- **POS, locked**: no status bar, Home, Back or notifications. Links to other websites do nothing.
+- **POS, locked**: no status bar, Home, Back or notifications. Links to other websites do nothing. The camera works for the POS address only (face attendance); the microphone never does.
 - **Owner PIN**: tap the BodyWorks logo in the top-left corner 5 times quickly, or hold it for 3 seconds. The tablet buzzes on each tap. 5 wrong PINs lock the keypad for 1 minute.
 - **Settings**: POS address, change PIN, keep screen on, start on boot, lock to this app, lock status, Exit kiosk, Reload POS. The **Security** tab shows recent PIN attempts and can remove device owner. **Wi-Fi** shows the connection and opens Android's Wi-Fi list. **About** shows the version, the tablet and the USB steps. Settings close by themselves after 2 minutes untouched.
 
@@ -35,7 +35,7 @@ Device owner gives the strong lock: staff can't leave the POS, and the tablet bo
 6. Open **Horizons Kiosk** on the tablet, set the owner PIN and tap **Save**.
 7. Turn off USB debugging. You can add a Google account now if you want one.
 
-**Updating**: plug the tablet in and run `adb install -r horizons-kiosk.apk` with the new APK (same signing key).
+**Updating**: plug the tablet in and run `adb install -r horizons-kiosk.apk` with the new APK (same signing key). Without a computer (not tried on the shop tablet yet): Settings > Exit kiosk, open the APK from a link or a chat on the tablet, allow the install, then open Horizons Kiosk again.
 
 **Without device owner** (quick try only): install the APK and open it. Android asks to pin the app. To open it on boot, make it the Home app (Settings > Apps > Choose default apps > Home app). Anyone who knows the Android unpin gesture can get out, so use device owner for the shop.
 

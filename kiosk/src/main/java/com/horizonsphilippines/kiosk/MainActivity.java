@@ -1,5 +1,6 @@
 package com.horizonsphilippines.kiosk;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
@@ -12,13 +13,17 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
+
+import java.util.Arrays;
 
 /**
  * Splash, then the POS full screen and locked. Five quick taps on the top-left corner, or holding it for
@@ -40,6 +45,7 @@ public class MainActivity extends Activity {
     private int taps;
     private long lastTap;
     private PinDialog pin;
+    private PermissionRequest cameraAsk; // the page waiting for Android's camera question
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -80,6 +86,27 @@ public class MainActivity extends Activity {
             }
         });
 
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                // The camera only (never the microphone), and only for the POS address
+                boolean camera = Arrays.equals(r.getResources(), new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                if (!camera || !isPos(r.getOrigin())) {
+                    r.deny();
+                } else if (Kiosk.hasCamera(MainActivity.this)) {
+                    r.grant(r.getResources());
+                } else {
+                    cameraAsk = r;
+                    requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest r) {
+                if (r == cameraAsk) cameraAsk = null;
+            }
+        });
+
         findViewById(R.id.corner).setOnTouchListener(this::cornerTouch);
     }
 
@@ -101,6 +128,15 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) Kiosk.fullScreen(getWindow());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (cameraAsk == null) return;
+        if (Kiosk.hasCamera(this)) cameraAsk.grant(cameraAsk.getResources());
+        else cameraAsk.deny();
+        cameraAsk = null;
     }
 
     @Override

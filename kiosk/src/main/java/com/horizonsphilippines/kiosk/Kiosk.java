@@ -1,5 +1,6 @@
 package com.horizonsphilippines.kiosk;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
@@ -47,6 +48,12 @@ final class Kiosk {
         // Only the power menu stays, so staff can still restart the tablet.
         d.setLockTaskFeatures(a, DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
         d.setKeyguardDisabled(a, true);
+        // Android's own "Allow camera?" question may not show while locked, so answer it here.
+        if (!hasCamera(c)) d.setPermissionGrantState(a, c.getPackageName(), Manifest.permission.CAMERA, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
+    }
+
+    static boolean hasCamera(Context c) {
+        return c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
     /**
