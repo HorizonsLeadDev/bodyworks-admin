@@ -115,7 +115,8 @@ sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1 # hides the keyboard, wh
 shot 13-camera-address 1
 tap_id save # this demo opens the camera by itself
 shot 14-camera-on 15
-echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Active Camera Clients|Client Package Name|horizons" | head -5
+echo "CAMERA IN USE:"; adb shell dumpsys media.camera | grep -iE "Number of camera devices|Active Camera Clients|Client Package Name|horizons|CONNECT" | head -12
+echo "CAMERA LOG:"; adb logcat -d | grep -E "chromium|cr_|CameraService|CameraProvider|Camera2" | tail -60
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60
 exit 0

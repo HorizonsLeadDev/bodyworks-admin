@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setSupportZoom(false);
+        s.setMediaPlaybackRequiresUserGesture(false); // the camera picture may start without a tap
         CookieManager.getInstance().setAcceptCookie(true); // keeps the cashier signed in
         web.setWebViewClient(new WebViewClient() {
             @Override
