@@ -109,7 +109,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell input keyevent KEYCODE_BACK
 shot 16-back-online 15
 # The screen reader can't read the POS page while its cursor blinks, so look at the app's own view list: G = splash gone
-adb shell dumpsys activity $PKG/.MainActivity > /tmp/u.xml; grep "app:id/splash" /tmp/u.xml
+adb shell dumpsys activity top > /tmp/u.xml; grep "app:id/splash" /tmp/u.xml
 check "the POS comes back by itself" "{[0-9a-f]* G.*app:id/splash}"
 if adb shell dumpsys activity activities | grep mLockTaskModeState=LOCKED; then echo "OK: locked again"; else echo "FAILED: locked again"; bad=1; fi
 
