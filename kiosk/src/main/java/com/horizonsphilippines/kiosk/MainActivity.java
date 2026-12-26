@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private String loadedUrl;
     private boolean failed;
-    private final Runnable slow = this::showOffline; // a network that never answers gives no error
+    private final Runnable slow = this::showOffline; // Android can take long to report an error, or never do
     private final Runnable longPress = () -> askPin(0);
     private int taps;
     private long lastTap;
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
         splash.setAlpha(1f);
         splash.setVisibility(View.VISIBLE);
         handler.removeCallbacks(slow);
-        handler.postDelayed(slow, 15_000);
+        handler.postDelayed(slow, connected() ? 15_000 : 3_000); // Wi-Fi needs a moment after the tablet starts
         web.loadUrl(loadedUrl);
     }
 
@@ -225,11 +225,14 @@ public class MainActivity extends Activity {
     /** Stays up while it keeps retrying, until the POS opens. */
     private void showOffline() {
         handler.removeCallbacks(slow);
-        boolean connected = getSystemService(ConnectivityManager.class).getActiveNetwork() != null;
         TextView title = findViewById(R.id.offlineTitle);
-        title.setText(connected ? R.string.offline_no_internet : R.string.offline_no_wifi);
+        title.setText(connected() ? R.string.offline_no_internet : R.string.offline_no_wifi);
         loading.setVisibility(View.GONE);
         offline.setVisibility(View.VISIBLE);
+    }
+
+    private boolean connected() {
+        return getSystemService(ConnectivityManager.class).getActiveNetwork() != null;
     }
 
     private void showLoading() {

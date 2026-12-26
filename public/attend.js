@@ -1,0 +1,178 @@
+// The POS Attendance tab: Time In, Time Out, asking the owner, and adding a face.
+// Loaded by app.js the first time the tab opens; $, api, esc, clock, tab and pos are app.js's own.
+// The camera picture stays on the tablet. Only the numbers that describe the face go to our server, which decides who it is.
+import * as F from "./face.js";
+import { RULES as R, alike, average } from "./match.js";
+
+const LIMIT = 20e3, OPENS = "2:00 AM";
+const I = {
+  in: '<path d="M14 4h5v16h-5M3 12h11M10 8l4 4-4 4"/>', out: '<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>', check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', face: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9v1M15 9v1M9 15a4 4 0 0 0 6 0"/>',
+};
+const ic = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const label = k => k === "in" ? "Time In" : "Time Out";
+
+// Each screen is a new `cur`; anything still running for an older one sees that and stops
+let cur, timer, models, last = Promise.resolve();
+const screen = (name, html) => { clearTimeout(timer); const s = cur = { name }; $("#main").innerHTML = html; $("#main").scrollTop = 0; return s; };
+export const busy = () => !!cur && cur.name !== "home";
+export const stop = () => { clearTimeout(timer); cur = null; };
+const load = () => models ||= F.load().catch(e => { models = null; throw e; });
+const refetch = async () => { const s = cur, p = await api("GET", "pos"); if (cur !== s || tab !== "att") return false; pos = p; stats(); return true; };
+
+let later = 0; // the add-a-face request someone put off with "Not now"
+export async function home() {
+  if (cur?.name !== "home") screen("home", `<p class="muted attl">Loading…</p>`);
+  if (!await refetch()) return;
+  load().catch(() => {}); // gets the face models ready while people read the screen; a failure shows when they scan
+  if (pos.addFace && pos.addFace.until !== later) return consent(pos.addFace);
+  const now = pos.staff.filter(p => p.in && !p.out).sort((a, b) => a.in < b.in ? -1 : 1), c = pos.closed;
+  const big = (k, open, sub) => `<button class="attb ${open ? k : "shut"}" data-t="${k}">${ic(open ? k : "lock")}<b>${label(k)}</b><span>${sub}</span></button>`;
+  screen("home", `<div class="posgrid attg"><section class="posleft attl"><h2>Attendance</h2><p class="muted">${c ? "The spa is closed. Tap Time Out, then look at the camera." : "Tap one, then look at the camera."}</p>
+    <div class="attbs">${big("in", !c, c ? "The spa is closed" : "Starting work")}${big("out", c, c ? "Going home" : `Opens at ${OPENS}, when the spa closes`)}</div>
+    <div class="grow"></div><button class="btn ghost" data-ask="${c ? "out" : "in"}">Can't scan? Ask the owner</button></section>
+    <aside class="panel" aria-label="In now"><div class="phead"><h2>In now (${now.length})</h2></div>
+      ${now.length ? `<ul class="list">${now.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><small class="muted">${p.job}</small></div><span class="n">${clock(p.in)}</span></li>`).join("")}</ul>` : `<p class="muted">Nobody has timed in yet.</p>`}
+      <div class="grow"></div>${pos.addFace ? `<button class="btn ghost" data-add>Add ${esc(pos.addFace.name)}'s face</button>` : ""}${kept ? `<p class="attn">There is an unfinished order in New sale. It is kept while you are here.</p>` : ""}</aside></div>`);
+  $("#main").onclick = e => {
+    const b = e.target.closest("[data-t]"), a = e.target.closest("[data-ask]");
+    if (a) return ask(a.dataset.ask);
+    if (e.target.closest("[data-add]")) return consent(pos.addFace);
+    if (b) (b.dataset.t === "out") === pos.closed ? scan(b.dataset.t) : locked(b.dataset.t);
+  };
+}
+
+// One message in the middle of the screen. buttons: [[text, what it does, style]]; the first one closes it after `secs`
+function message(icon, tone, title, line, small, buttons, secs) {
+  const s = screen("message", `<div class="attm" role="status"><span class="c ${tone}">${ic(icon)}</span><h2>${esc(title)}</h2>${line ? `<p class="big ${tone}">${esc(line)}</p>` : ""}<p class="muted">${esc(small)}</p>
+    <div class="btns">${buttons.map(([t, , c = ""], i) => `<button class="btn ${c}" data-b="${i}">${t}</button>`).join("")}</div></div>`);
+  $("#main").onclick = e => { const b = e.target.closest("[data-b]"); if (b) buttons[b.dataset.b][1](); };
+  if (secs) timer = setTimeout(() => cur === s && buttons[0][1](), secs * 1000);
+}
+const locked = kind => kind === "out"
+  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "The spa is still open.", [["Back", home]])
+  : message("lock", "navy", "The spa is closed", "", "Time In opens again at 6:00 AM. If you started work already, the owner has to approve your time.", [["Back", home], ["Ask the owner", () => ask("in"), "ghost"]]);
+
+// ---------- Ask the owner: tap your name, and the time waits for her ----------
+function ask(kind, who = "") {
+  const state = p => p.out ? `Out at ${clock(p.out)}` : p.ask.includes(kind) ? "Waiting for the owner" : p.in ? `In since ${clock(p.in)}` : p.ask.includes("in") ? "Time In is waiting for the owner" : p.off ? "Day off today" : "Not in yet";
+  const can = p => !p.ask.includes(kind) && !p.out && (kind === "in" ? !p.in : p.in || p.ask.includes("in")), pick = pos.staff.find(p => p.id === who && can(p));
+  screen("ask", `<div class="attl attask"><h2>Tap your name</h2>
+    <div class="seg" role="group" aria-label="Time In or Time Out">${["in", "out"].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${label(k)}</button>`).join("")}</div>
+    <div class="attn3" role="group" aria-label="Your name">${pos.staff.map(p => `<button data-who="${esc(p.id)}" aria-pressed="${p === pick}" ${can(p) ? "" : "disabled"}><b>${esc(p.name)}</b><small>${state(p)}</small></button>`).join("") || "No employees yet."}</div>
+    <div class="grow"></div><p class="msg err" id="amsg" role="alert"></p><div class="btns right"><button class="btn ghost" data-back>Back</button><button class="btn" data-send ${pick ? "" : "disabled"}>Confirm</button></div></div>`);
+  $("#main").onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.kind) return ask(b.dataset.kind, who);
+    if (b.dataset.who) return ask(kind, b.dataset.who);
+    if ("back" in b.dataset) return home();
+    b.disabled = true; const s = cur;
+    try { const r = await api("POST", "clock", { act: "ask", kind, employee: pick.id }); if (cur === s) message("clock", "amber", pick.name, `${label(kind)} ${clock(r.at)} sent to the owner`, `Your ${label(kind)} counts once the owner approves it.`, [["Done", home]], 8); }
+    catch (err) { if (cur === s) { $("#amsg").textContent = plain(err); b.disabled = false; } }
+  };
+}
+const plain = e => e.name === "TypeError" ? "No internet, so nothing was saved. Please try again." : e.message;
+
+// ---------- Camera ----------
+const STOP = Symbol();
+const wait = t => new Promise(r => setTimeout(r, t));
+const still = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+const straight = t => Math.abs(t) < R.straight, left = t => t > R.turn, right = t => t < -R.turn;
+const hint = (t, tone = "") => { $("#hint").textContent = t; $(".attcam").className = "attcam " + tone; };
+const camera = (head, steps, foot) => `<div class="attscan"><div class="attcam"><video id="v" playsinline muted></video><i></i><p id="hint">Getting ready…</p></div>
+  <section class="attl">${head}<h2 id="say" role="status">Look straight at the camera</h2><ul class="atts">${steps.map(t => `<li>${ic("face")}${t}</li>`).join("")}</ul><div class="grow"></div><div class="btns">${foot}</div></section></div>`;
+const step = n => document.querySelectorAll(".atts li").forEach((li, i) => { li.className = i < n ? "ok" : i === n ? "on" : ""; if (i < n) li.querySelector("svg").innerHTML = I.check; });
+
+// Opens the camera for `job(look)` and always closes it again. look(ask, good, check) waits for a face that fits and describes it
+async function film(s, limit, job) {
+  const before = last; let free; last = new Promise(r => free = r); // the models can do one thing at a time
+  let stream;
+  try {
+    await before; await load();
+    if (cur !== s) throw STOP;
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (cur !== s) throw STOP;
+    const v = $("#v"); v.srcObject = stream; await v.play();
+    const end = performance.now() + limit;
+    return await job(async (ask, good, check) => {
+      if (cur === s) $("#say").textContent = ask;
+      for (;;) {
+        if (cur !== s) throw STOP;
+        if (performance.now() > end) throw new Error("We could not see a face clearly");
+        const W = still.canvas.width = v.videoWidth, H = still.canvas.height = v.videoHeight; still.drawImage(v, 0, 0);
+        const [f, g] = await F.faces(still.canvas, W, H);
+        await wait(0); // lets the screen redraw and the buttons work
+        if (cur !== s) throw STOP;
+        if (!f) hint("Put your face inside the oval");
+        else if (g?.w > f.w * 0.6) hint("One person at a time, please", "warn");
+        else if (f.w < R.minFace * W / 640) hint("Come a little closer", "warn");
+        else if (!good(F.turn(f))) hint("Keep your face inside the oval", "good");
+        else { hint("Keep your face inside the oval", "good"); return { d: await F.describe(still.canvas, f), live: check ? await F.real(still.canvas, f, W, H) : 0 }; }
+      }
+    });
+  } finally { stream?.getTracks().forEach(t => t.stop()); free(); }
+}
+const trouble = e => e.name === "NotAllowedError" ? "The camera is blocked on this tablet." : e.name === "NotFoundError" ? "This device has no camera." : e.name === "NotReadableError" ? "Another app is using the camera." : plain(e);
+const numbers = d => Array.from(d, x => +x.toFixed(4));
+
+async function scan(kind) {
+  const s = screen("scan", camera(`<span class="st${kind === "in" ? "" : " navy"}">${label(kind)}</span>`, ["Face found", "Turn your head", "Save the time"], `<button class="btn ghost" data-back>Cancel</button><button class="btn ghost" data-ask>Can't scan? Ask the owner</button>`));
+  $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); else if (e.target.closest("[data-ask]")) ask(kind); };
+  step(0);
+  try {
+    const got = await film(s, LIMIT, async look => {
+      const l = []; for (let i = 0; i < 5; i++) l.push(await look("Look straight at the camera", straight, true));
+      step(1); // which side is random, so a video made earlier does not fit
+      const toLeft = Math.random() < 0.5, side = await look(`Turn your head a little to your ${toLeft ? "left" : "right"}`, toLeft ? left : right);
+      return { face: average(l.map(x => x.d)), side: side.d, live: l.map(x => x.live).sort((a, b) => a - b)[2] }; // the photo check only scores, it refuses nobody
+    });
+    step(2); $("#say").textContent = "Saving…";
+    const r = await api("POST", "clock", { act: "scan", kind, face: numbers(got.face), side: numbers(got.side), live: got.live });
+    if (cur !== s) return;
+    const mins = r.in ? Math.floor((Date.parse(r.at) - Date.parse(r.in)) / 6e4) : 0;
+    const small = kind === "in" ? "Have a good shift." : r.in ? `In since ${clock(r.in)}. That is ${Math.floor(mins / 60)} hours ${mins % 60} minutes.` : "Your Time In is still waiting for the owner.";
+    message("check", kind === "in" ? "green" : "navy", r.name, `${r.already ? "Already timed" : "Timed"} ${kind} at ${clock(r.at)}`, small, [["Done", home], ["Not me", async () => {
+      clearTimeout(timer); const m = cur;
+      try { if (!r.already) await api("POST", "clock", { act: "undo", employee: r.id }); if (cur === m && await refetch()) ask(kind); }
+      catch (e) { if (cur === m) message("clock", "amber", "Not taken back", "", plain(e), [["Done", home]]); }
+    }, "danger"]], 8);
+  } catch (e) {
+    if (e === STOP || cur !== s) return;
+    message("face", "amber", "That did not work", "", trouble(e), [["Try again", () => scan(kind)], ["Ask the owner", () => ask(kind), "ghost"], ["Back", home, "ghost"]]);
+  }
+}
+
+// ---------- Add a face: only after the owner picked this person ----------
+function consent({ id, name, until }) {
+  const s = screen("consent", `<div class="attc card"><h2>Hi ${esc(name)}, let's add your face</h2><p class="muted">You do this once. It takes about a minute.</p>
+    <ul>${["Your face is saved as numbers, not as a photo.", "It is kept in the BodyWorks system and used only for attendance.", "It is deleted if you leave BodyWorks.", "You can say no. The owner will approve your times instead."].map(t => `<li>${ic("check")}${t}</li>`).join("")}</ul>
+    <p class="msg err" id="amsg" role="alert"></p><div class="btns"><button class="btn" data-yes>I agree, start</button><button class="btn ghost" data-no>No, thank you</button><button class="btn ghost" data-later>Not now</button></div></div>`);
+  $("#main").onclick = async e => {
+    if (e.target.closest("[data-yes]")) return enroll({ id, name });
+    if (e.target.closest("[data-later]")) { later = until; return home(); }
+    if (e.target.closest("[data-no]")) try { await api("POST", `faces/${id}/no`, {}); if (cur === s) home(); }
+      catch (err) { if (cur === s) $("#amsg").textContent = plain(err); }
+  };
+}
+async function enroll(p) {
+  const s = screen("enroll", camera(`<p class="muted">Adding ${esc(p.name)}</p>`, ["Look straight", "Look left", "Look right"], `<button class="btn ghost" data-back>Cancel</button>`));
+  $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); };
+  try {
+    const faces = await film(s, 60e3, async look => {
+      const l = [];
+      for (const [i, ask, good, n] of [[0, "Look straight at the camera", straight, 3], [1, "Now look a little to your left", left, 2], [2, "Now look a little to your right", right, 2]]) {
+        step(i); for (let k = 0; k < n; k++) l.push((await look(ask, good)).d);
+      }
+      if (l.some(d => alike(d, l[0]) < 0.3)) throw new Error("The face changed. One person only, please.");
+      return [average(l.slice(0, 3)), ...l];
+    });
+    step(3); $("#say").textContent = "Saving…";
+    await api("PUT", "faces/" + p.id, { faces: faces.map(numbers) });
+    if (cur === s) message("check", "green", p.name, "Your face is added", "From now on, tap Time In or Time Out and look at the camera.", [["Done", home]], 8);
+  } catch (e) {
+    if (e === STOP || cur !== s) return;
+    message("face", "amber", "That did not work", "", trouble(e), [["Try again", () => enroll(p)], ["Back", home, "ghost"]]);
+  }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && ["scan", "enroll"].includes(cur?.name)) home().catch(() => {}); }); // never leave the camera on in the background
