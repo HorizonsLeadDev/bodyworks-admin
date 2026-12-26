@@ -159,7 +159,7 @@ async function todayView(quiet) {
   // Attendance that needs her: times waiting for a yes, people with no Time Out, and scans someone took back
   const dayName = x => x === d ? "" : x === bizDay(1) ? " yesterday" : " on " + fmt(x, { month: "short", day: "numeric" }), fixBtn = c => `<button class="btn ghost small" data-fix="${esc(c.emp)}" data-day="${c.day}">Fix time</button>`;
   const wait = times.sort((x, z) => x.day < z.day ? 1 : -1).flatMap(c => [
-    ...Object.entries(c.ask || {}).map(([k, at]) => [`<b>${esc(c.name)}</b> asks to time ${k} at ${clock(at)}${dayName(c.day)}`, k === "out" && Date.parse(at) < closesAt(c.day) ? "Leaving before the spa closes." : "Without a face scan.",
+    ...Object.entries(c.ask || {}).map(([k, at]) => [`<b>${esc(c.name)}</b> asks to time ${k} at ${clock(at)}${dayName(c.day)}`, k === "out" && Date.parse(at) < closesAt(c.day) ? "Leaving before the spa closes." : k === "in" && c.day === d && p.staff.some(s => s.id === c.emp && s.off) ? "Today is their day off." : "Without a face scan.",
       `<button class="btn small" data-yes="1" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Approve</button><button class="btn danger small" data-yes="" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Reject</button>`]),
     ...(c.day < d && c.in && !c.out && !c.ask?.out ? [[`<b>${esc(c.name)}</b> has no Time Out${dayName(c.day)}`, `Timed in at ${clock(c.in.at)}.`, fixBtn(c)]] : []),
     ...(c.day >= bizDay(1) ? (c.log || []).filter(l => l.why === "Not me").map(l => [`Someone tapped “Not me” after a scan as <b>${esc(c.name)}</b>`, `Time ${l.kind} ${clock(l.from)} was taken back${dayName(c.day)}.`, fixBtn(c)]) : []),
@@ -167,7 +167,9 @@ async function todayView(quiet) {
 
   // Right now: massages started and not paid yet
   const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
-  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && !gone.includes(n) && (!inToday || inToday.includes(n) || inNow.some(c => c.name === n)));
+  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && !gone.includes(n) && (!p.staff.some(s => s.name === n && s.off) || inNow.some(c => c.name === n)) && (!inToday || inToday.includes(n) || inNow.some(c => c.name === n)));
+
+  const off = p.staff.filter(s => s.off && !s.in && !busy.has(s.name)).map(s => s.name);
 
   // One line per order; tap to see the details
   const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
@@ -186,7 +188,7 @@ async function todayView(quiet) {
     <div class="two">
       <section class="card drawer"><h2>Cash drawer</h2><p class="dr n">${peso(PETTY + a.by("cash"))}</p><p class="muted">₱2,000 petty cash + ${peso(a.by("cash"))} cash sales</p>
         <p class="muted small">GCash ${peso(a.by("gcash"))} · Card ${peso(a.by("card"))}</p></section>
-      <section class="card now"><h2>Right now</h2>${live.length || free.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
+      <section class="card now"><h2>Right now</h2>${live.length || free.length || off.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}${off.length ? `<li><div class="grow"><b>${esc(off.join(", "))}</b></div><span class="st">Day off</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
       ${inNow.length ? `<section class="card now"><h2>In now · ${inNow.length} ${inNow.length === 1 ? "person" : "people"}</h2><ul class="list">${inNow.map(c => `<li><b class="grow">${esc(c.name)}</b><span class="n">${clock(c.in.at)}</span></li>`).join("")}</ul></section>` : ""}
     </div>
     <section class="card sl2" id="record"><div class="slhead"><h2>Sales record</h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
@@ -381,8 +383,8 @@ function paint() {
     return `<button class="ip${o.id === openId ? " on" : ""}${done ? " due" : ""}" data-open="${esc(o.id)}"><b>${o.items.map(it => esc(it.who)).join(", ")}</b><span>${o.items.map(it => esc(it.name)).join(", ")}</span>
       <small>${done ? `Finished ${clock(end)} · tap to pay` : `Started ${clock(o.start)} · until ${clock(end)}`}</small></button>`; }).join("")}</div>` : "";
   const b = busy();
-  $("#ths").innerHTML = pos.therapists.map(t => { const until = b[t.id], on = pick.therapist === t.id;
-    return `<button class="th${until && !on ? " busy" : ""}" data-k="therapist" data-v="${esc(t.id)}" aria-pressed="${on}"><b>${esc(t.name)}</b><small>${until ? (until > now ? "Busy until " + clock(until) : "Finishing up") : "Free"}</small></button>`; }).join("") || `<span class="muted">No therapists yet.</span>`;
+  $("#ths").innerHTML = pos.therapists.map(t => { const until = b[t.id], on = pick.therapist === t.id, off = !until && pos.staff.some(s => s.id === t.id && s.off && !s.in);
+    return `<button class="th${(until || off) && !on ? " busy" : ""}" data-k="therapist" data-v="${esc(t.id)}" aria-pressed="${on}"><b>${esc(t.name)}</b><small>${until ? (until > now ? "Busy until " + clock(until) : "Finishing up") : off ? "Day off" : "Free"}</small></button>`; }).join("") || `<span class="muted">No therapists yet.</span>`;
   $("#n1").classList.toggle("fin", !!(pick.service || order.length)); $("#n2").classList.toggle("fin", !!(pick.therapist || order.length));
   // The order panel
   const half = pick.service && !pick.therapist, list = items(), total = totalOf(), needId = pick.disc && !$("#idno").value.trim();
@@ -533,17 +535,22 @@ async function payView() {
 }
 
 // ---------- Owner: employees ----------
-let timesDay = null, facesOpen = false; // the day shown in Times (null = today)
+let timesDay = null, facesOpen = false, offOpen = false; // the day shown in Times (null = today)
 async function staffView() {
   // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
   const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces")]), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  const ths = now.filter(e => e.role === "in" || e.role === "out"), offToday = ths.filter(e => isOff(e, day)), single = ths.flatMap(e => (e.offDates || []).filter(x => x >= day).map(x => [e, x])).sort((a, b) => a[1] < b[1] ? -1 : 1);
   const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   $("#main").innerHTML = `
     <h2 class="ask">Employees</h2>
     <section class="card"><div class="slhead"><h2>Times ${td === day ? "today" : "that day"}</h2><div class="daynav"><button class="btn ghost" data-td="-1" aria-label="Day before">‹</button><button class="btn ghost" data-td="1" aria-label="Next day" ${td >= day ? "disabled" : ""}>›</button></div></div><p class="rdname">${longDate(td)}</p>
       <div class="scroll"><table class="times"><thead><tr><th>Name</th><th>Time in</th><th>Time out</th><th>How</th><th class="r">Change</th></tr></thead><tbody>${now.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id) || {}, how = HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how];
-        return `<tr><td><b>${esc(e.name)}</b><small>${e.role === "cashier" ? "Receptionist" : "Therapist"}</small></td><td class="n">${c.in ? clock(c.in.at) : td === day ? "Not in yet" : "–"}</td><td class="n">${c.out ? clock(c.out.at) : !c.in ? "" : td === day ? "Still in" : `<span class="st r">No time out</span>`}</td><td>${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="r"><button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button></td></tr>`; }).join("")}</tbody></table></div>
+        return `<tr><td><b>${esc(e.name)}</b><small>${e.role === "cashier" ? "Receptionist" : "Therapist"}</small></td><td class="n">${c.in ? clock(c.in.at) : td !== day ? "–" : isOff(e, day) ? "Day off" : "Not in yet"}</td><td class="n">${c.out ? clock(c.out.at) : !c.in ? "" : td === day ? "Still in" : `<span class="st r">No time out</span>`}</td><td>${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="r"><button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button></td></tr>`; }).join("")}</tbody></table></div>
       <p class="muted small">A stay-out therapist with a Time In and a Time Out gets the ₱150 allowance, even with no customer.</p></section>
+    <details class="card" id="offs" ${offOpen ? "open" : ""}><summary>Day offs${offToday.length ? ` · off today: ${esc(offToday.map(e => e.name).join(", "))}` : ""}</summary><p class="muted">Tap the days each therapist is off every week. A day off has no Time In and no ₱150, unless you approve one.</p><p class="msg err" id="omsg" role="alert"></p>
+      <ul class="list">${ths.map(e => `<li class="offr"><b>${esc(e.name)}</b><span class="offd" role="group" aria-label="Weekly day off of ${esc(e.name)}">${DAYS.map(([n, l]) => `<button type="button" data-off="${n}" data-emp="${esc(e.id)}" aria-pressed="${!!e.off?.includes(n)}">${l}</button>`).join("")}</span></li>`).join("") || `<li class="muted">No therapists yet.</li>`}</ul>
+      <p class="ask-sub">Off on one date only</p><form class="row" id="offf"><div><label for="ow">Therapist</label><select id="ow" required>${ths.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</select></div><div><label for="od">Date</label><input id="od" type="date" min="${day}" required></div><button class="btn">Add</button></form>
+      ${single.length ? `<ul class="list">${single.map(([e, x]) => `<li><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${longDate(x)}</span></div><button class="btn danger small" data-offdel="${x}" data-emp="${esc(e.id)}">Remove</button></li>`).join("")}</ul>` : ""}</details>
     <details class="card" id="faces" ${facesOpen ? "open" : ""}><summary>Add a face · ${now.filter(e => clocksIn(e) && faces.some(f => f.id === e.id)).length} of ${now.filter(clocksIn).length} saved</summary><p class="muted">Pick the person here. The Attendance tab on the POS tablet then opens the camera for them.</p><p class="msg" id="fmsg" role="status"></p>
       <ul class="list">${now.filter(clocksIn).map(e => { const f = faces.find(f => f.id === e.id); return `<li class="ask1"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${f ? "Saved " + fmt(f.at.slice(0, 10), { month: "short", day: "numeric" }) : "No face yet"}</span></div><span class="abtns"><button class="btn small${f ? " ghost" : ""}" data-face="${esc(e.id)}">${f ? "Scan again" : "Add"}</button>${f ? `<button class="btn danger small" data-unface="${esc(e.id)}">Delete</button>` : ""}</span></li>`; }).join("")}</ul></details>
     <section class="card"><h2>Who's in today</h2><p class="muted">For a therapist who came in but has no times above. Stay-out therapists get the ₱150 allowance for each day in.</p>
@@ -558,6 +565,10 @@ async function staffView() {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.td) { timesDay = addD(td, +b.dataset.td); return staffView(); }
     if (b.dataset.fix) return fixTime(b.dataset.fix, td, "staff");
+    if (b.dataset.off || b.dataset.offdel) { const e = all.find(x => x.id === b.dataset.emp), flip = (l = [], v) => l.includes(v) ? l.filter(x => x !== v) : [...l, v];
+      if (b.dataset.offdel && !confirmTap(b, "Tap again")) return;
+      if (b.dataset.off) e.off = flip(e.off, +b.dataset.off); else e.offDates = flip(e.offDates, b.dataset.offdel);
+      return saveOff(e); }
     if (b.dataset.face) { facesOpen = true; const n = all.find(e => e.id === b.dataset.face).name; b.disabled = true;
       try { await api("POST", `faces/${b.dataset.face}/ask`, {}); $("#fmsg").className = "msg ok"; $("#fmsg").textContent = `Now go to the POS tablet with ${n}. The Attendance tab asks for the face. This works for 30 minutes.`; }
       catch (err) { $("#fmsg").className = "msg err"; $("#fmsg").textContent = err.message; }
@@ -570,6 +581,8 @@ async function staffView() {
     if ("rm" in b.dataset && emp && confirmTap(b, "Tap again to remove " + emp.name)) { await save({ ...emp, active: false }); return staffView(); }
     if ("back" in b.dataset && emp) { await save({ ...emp, active: true }); return staffView(); }
   };
+  const saveOff = async e => { offOpen = true; try { await save(e); staffView(true); } catch (err) { $("#omsg").textContent = "Not saved. " + err.message; } };
+  $("#offf").onsubmit = ev => { ev.preventDefault(); const e = all.find(x => x.id === $("#ow").value); e.offDates = [...new Set([...(e.offDates || []), $("#od").value])]; saveOff(e); };
   $("#adde").onsubmit = async ev => {
     ev.preventDefault();
     const role = $("#adde [aria-pressed=true]")?.dataset.role;
@@ -578,6 +591,8 @@ async function staffView() {
   };
 }
 const ROLES = ["in", "out", "cashier", "misc"];
+const isOff = (e, day) => (e.role === "in" || e.role === "out") && !!(e.off?.includes(new Date(day + "T12:00:00Z").getUTCDay()) || e.offDates?.includes(day)); // same as the server
+const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
 const clocksIn = e => ["in", "out", "cashier"].includes(e.role); // attendance is for therapists and receptionists
 const HOW = { face: ["Face scan", "g"], approved: ["You approved", "w"], owner: ["You set it", "w"] };
 const closesAt = day => Date.parse(day + "T18:00:00Z"); // 2 AM Manila, like the server
@@ -796,7 +811,7 @@ async function reservationsView() {
   // One therapist picker per person, so a couple or group can each have their own
   const ths = owner && emps.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
   const pickers = () => { const n = +$("#rn").value, keep = [...document.querySelectorAll("#rws select")].map(x => x.value);
-    $("#rws").innerHTML = Array.from({ length: n }, (_, i) => `<label for="rw${i}">Therapist${n > 1 ? " for person " + (i + 1) : ""}</label><select id="rw${i}"><option value="">Any therapist</option>${ths.map(t => `<option value="${esc(t.id)}"${keep[i] === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select>`).join(""); };
+    $("#rws").innerHTML = Array.from({ length: n }, (_, i) => `<label for="rw${i}">Therapist${n > 1 ? " for person " + (i + 1) : ""}</label><select id="rw${i}"><option value="">Any therapist</option>${ths.map(t => `<option value="${esc(t.id)}"${keep[i] === t.id ? " selected" : ""}>${esc(t.name)}${isOff(t, sel) ? " (day off)" : ""}</option>`).join("")}</select>`).join(""); };
   if (owner) { pickers(); $("#rn").onchange = pickers; }
   if (owner) $("#rf").onsubmit = async e => {
     e.preventDefault();

@@ -56,7 +56,7 @@ const locked = kind => kind === "out"
 
 // ---------- Ask the owner: tap your name, and the time waits for her ----------
 function ask(kind, who = "") {
-  const state = p => p.out ? `Out at ${clock(p.out)}` : p.ask.includes(kind) ? "Waiting for the owner" : p.in ? `In since ${clock(p.in)}` : p.ask.includes("in") ? "Time In is waiting for the owner" : "Not in yet";
+  const state = p => p.out ? `Out at ${clock(p.out)}` : p.ask.includes(kind) ? "Waiting for the owner" : p.in ? `In since ${clock(p.in)}` : p.ask.includes("in") ? "Time In is waiting for the owner" : p.off ? "Day off today" : "Not in yet";
   const can = p => !p.ask.includes(kind) && !p.out && (kind === "in" ? !p.in : p.in || p.ask.includes("in")), pick = pos.staff.find(p => p.id === who && can(p));
   screen("ask", `<div class="attl attask"><h2>Tap your name</h2>
     <div class="seg" role="group" aria-label="Time In or Time Out">${["in", "out"].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${label(k)}</button>`).join("")}</div>

@@ -278,6 +278,21 @@ assert.ok(!(await bk()).includes("n1"));
   assert.deepEqual([a1.out, a1.log.at(-1).from, a1.log.at(-1).to, a1.log.at(-1).by], [{ at: `${D}T18:05:00.000Z`, how: "owner" }, `${D}T18:00:00.000Z`, `${D}T18:05:00.000Z`, "owner"]);
   assert.equal(await fix({ in: "12:31", out: "" }), 204); assert.equal(await allowance(D), 0);
   assert.equal(await st("PUT", "clock/nobody", boss, { day: D, in: "12:00", why: "x" }), 400);
+  // Day off: no Time In by scan, so no allowance, unless the owner approves. Pay already earned stays. 2027-02-12 is a Friday (5)
+  const W = "2027-02-12", ana = b => st("PUT", "employees/ana", boss, { name: "Ana", role: "out", ...b });
+  assert.equal(await fix({ in: "12:31", out: "02:05" }), 204);
+  assert.equal(await ana({ off: [5, 5, 9, "x", 3], offDates: ["nope", W] }), 204);
+  assert.deepEqual((await get("employees", boss)).find(e => e.id === "ana").off, [5, 3]); // 3: Wednesday, the day already worked
+  assert.equal(await allowance(D), 150);
+  assert.equal((await get("pos", cash)).staff.find(s => s.id === "ana").off, true);
+  assert.equal(await code(cash, scan("in", 1)), 403); assert.equal(await allowance(W), 0);
+  assert.equal(await ana({ off: [4], offDates: [W] }), 204); assert.equal(await code(cash, scan("in", 1)), 403); // a single date
+  assert.equal(await st("PUT", "employees/ana", cash, { name: "Ana", role: "out" }), 403);
+  assert.equal(await code(cash, { act: "ask", kind: "in", employee: "ana" }), 201);
+  assert.equal(await st("POST", "clock/ana/answer", boss, { day: W, kind: "in", yes: true }), 204);
+  at("2027-02-13T02:05:00+08:00"); assert.equal(await code(cash, scan("out", 1)), 201); assert.equal(await allowance(W), 150);
+  at("2027-02-13T02:06:00+08:00"); assert.equal(await ana({}), 204); assert.equal((await get("pos", cash)).staff.find(s => s.id === "ana").off, false);
+  at("2027-02-13T14:00:00+08:00");
   // Someone who leaves has their face deleted, but keeps the pay already earned
   assert.equal(await fix({ in: "12:31", out: "02:05" }), 204);
   assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out", active: false }), 204);

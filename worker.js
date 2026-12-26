@@ -44,6 +44,9 @@ const str = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
 const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
+// Therapists' day offs, set by the owner: off = weekdays (0 is Sunday), offDates = single days. No Time In that day, so no allowance,
+// unless the owner approves one. Commission on a customer they do take is still paid (Marco, 2026-12-26).
+export const isOff = (e, day) => isTherapist(e) && !!((e.off || []).includes(new Date(day + "T12:00:00Z").getUTCDay()) || (e.offDates || []).includes(day));
 // The spa closes at 2 AM Manila. Time Out is locked until then, and Time In is locked after it (Marco, 2026-12-23).
 export const closesAt = day => Date.parse(day + "T18:00:00Z");
 // "HH:MM" on a business day: before 6 AM is still that day's night. Null when it is not a time.
@@ -126,7 +129,7 @@ async function api(req, env, me, col, id, sub, url) {
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: employees.filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       // Attendance: who can time in, and their times today. closed: the spa is closed, so Time Out is open.
-      staff: employees.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id); return { id: e.id, name: e.name, job: e.role === "cashier" ? "Receptionist" : "Therapist", in: c?.in?.at || "", out: c?.out?.at || "", ask: Object.keys(c?.ask || {}) }; }).sort((a, b) => a.name.localeCompare(b.name)),
+      staff: employees.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id); return { id: e.id, name: e.name, job: e.role === "cashier" ? "Receptionist" : "Therapist", in: c?.in?.at || "", out: c?.out?.at || "", off: isOff(e, day), ask: Object.keys(c?.ask || {}) }; }).sort((a, b) => a.name.localeCompare(b.name)),
       closed: Date.now() >= closesAt(day),
       addFace: add?.until > Date.now() ? { id: add.emp, name: add.name, until: add.until } : null,
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
@@ -240,7 +243,7 @@ async function api(req, env, me, col, id, sub, url) {
   const isFace = v => Array.isArray(v) && v.length === 128 && v.every(Number.isFinite) && v.some(Boolean);
   const matchFace = async (d, skip) => {
     const people = (await all(env, "employees")).filter(e => clocksIn(e) && e.id !== skip), saved = await all(env, "faces");
-    return who(d, people.map(e => ({ id: e.id, name: e.name, faces: saved.find(f => f.id === e.id)?.faces })).filter(p => p.faces));
+    return who(d, people.map(e => ({ id: e.id, name: e.name, emp: e, faces: saved.find(f => f.id === e.id)?.faces })).filter(p => p.faces));
   };
   if (col === "clock" && method === "POST" && !id) {
     const d = await body(), kind = d.kind === "out" ? "out" : "in", now = Date.now(), at = new Date(now).toISOString(), day = businessDay(now), closed = now >= closesAt(day);
@@ -255,6 +258,7 @@ async function api(req, env, me, col, id, sub, url) {
       const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name };
       // First in, last out. What the owner set or approved is never changed by a scan.
       if (kind === "in" && c.in) return json({ ...mine, at: c.in.at, already: true });
+      if (kind === "in" && isOff(m.person.emp, day)) return fail(`${m.person.name}, today is your day off. If you are working today, ask the owner.`, 403);
       if (kind === "out" && c.out && c.out.how !== "face") return json({ ...mine, at: c.out.at, in: c.in?.at, already: true });
       if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today`, 409);
       c.undo = { kind, at: now, was: c[kind] };
@@ -376,6 +380,9 @@ async function api(req, env, me, col, id, sub, url) {
     const d = await body(), name = str(d.name, 60);
     if (!name || !ROLES.includes(d.role)) return fail("Name and role required", 400);
     const emp = { name, role: d.role, active: d.active !== false, since: str(d.since, 10) || businessDay() };
+    const off = [...new Set(Array.isArray(d.off) ? d.off : [])].filter(n => Number.isInteger(n) && n >= 0 && n <= 6), offDates = [...new Set(Array.isArray(d.offDates) ? d.offDates : [])].filter(isDay).sort().slice(-100);
+    if (off.length) emp.off = off;
+    if (offDates.length) emp.offDates = offDates;
     await put(env, "employees", id, emp);
     if (!clocksIn(emp)) await del(env, "faces", id); // someone who leaves has their face deleted
     return ok();
