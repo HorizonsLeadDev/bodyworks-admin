@@ -183,11 +183,8 @@ public class SettingsActivity extends Activity {
     /** Kiosk mode blocks Android's Wi-Fi screen, so unlock while the owner picks a network. The POS locks again on return. */
     private void chooseWifi() {
         Kiosk.unlock(this);
-        try {
-            startActivity(new Intent(Settings.Panel.ACTION_WIFI));
-        } catch (RuntimeException e) {
-            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
-        }
+        // Not Settings.Panel.ACTION_WIFI: that small pop-up didn't open on the simulated tablet
+        startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
     }
 
     @SuppressWarnings("deprecation")
