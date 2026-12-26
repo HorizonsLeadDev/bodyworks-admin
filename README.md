@@ -5,6 +5,10 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
 - **POS** for the cashier, landscape tablet first (stacks on a phone): services and therapists on the left, the order on the right. Pick a service and therapist ("＋ Add" for more people in one order), then **Start massage** when it begins: it shows under In progress and the therapist shows "Busy until" (start + the service minutes set in Settings). At the end tap it, pick the payment (cash shows the change to give), and record the sale. A sale can also be recorded straight away. Where is In house or Outbound (home or hotel). The top bar shows the time and today's customers and sales; the Today's sales tab shows totals by payment and lets the cashier void today's mistakes.
 - **New booking count**: a red number on the corner of the POS Bookings tab, within 30 seconds of the owner saving a booking. It stays until someone taps "Got it".
 - **Updates reach open screens by themselves**: every API answer carries the deploy id (`x-version`), and a screen on an older one reloads when nobody is typing or building an order.
+- **Attendance** (POS tab, for therapists and receptionists): tap Time In or Time Out, look at the camera, turn the head to the side it asks. First in and last out count, at the server's time. Time Out is locked until the spa closes at 2 AM, and Time In after it. Anyone who can't scan or leaves early taps their name, and the time waits for the owner (Today, "Needs a look"). The owner adds faces under Employees; the POS then opens the camera for that person, for 30 minutes. The owner can also fix a time there, and every change is kept with the old time and the reason.
+  - Day offs (Employees): weekdays or single dates per therapist. No Time In that day, so no ₱150, unless the owner approves one or they take a customer. Setting one never changes pay already earned.
+  - The camera picture never leaves the tablet. It sends 128 numbers per look, and worker.js decides who it is (`public/match.js`), so saved faces are never sent to a device and are not in the backup. A face is deleted when the employee is removed.
+  - The photo check (`real` in `public/face.js`) only saves a score with each scan. It refuses nobody, because in tests it called real people photos. The head turn and the owner's list are what stop tricks, so a photo that is tilted well could still pass.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
   - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
@@ -13,7 +17,7 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
   - Settings: cashier password, penalties, prices, gift certificate codes, backup.
 
 ## Pay rules (in worker.js, `RATE` and `ALLOWANCE`)
-- Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer.
+- Stay-in therapist: 40% of the service price. Stay-out: 30%, plus ₱150 for each day they had a customer, were marked in by the owner, or have both a Time In and a Time Out.
 - Everyone is paid on Sunday for the week Monday to Sunday.
 - Outbound service (home or hotel): 50% for either.
 - Senior citizen / PWD: 20% off the service price for that person, ID number required and kept on the sale. Commission is on the discounted price.
@@ -29,7 +33,7 @@ Sign-in is a password, no email (the cashier has none). worker.js checks it and 
 - **Cashier**: a shared password the owner sets in Settings (stored as a PBKDF2 hash). Changing it signs out every cashier phone.
 - A sign-in lasts 60 days (HttpOnly cookie), so the shop phone and the owner's device stay signed in.
 - 8 wrong passwords from one address lock that address for 15 minutes.
-- A cashier only gets the POS: services and prices, active therapists, and today's sales (no commissions). Every owner endpoint answers 403 to a cashier.
+- A cashier only gets the POS: services and prices, active therapists, today's sales (no commissions), and today's attendance. Every owner endpoint answers 403 to a cashier.
 - The business day runs 6 AM to 6 AM Manila time, so sales after midnight count for the night they belong to.
 - Price and commission are copied from the menu at the moment of sale; the phone can't change them. Sales are voided, never deleted.
 

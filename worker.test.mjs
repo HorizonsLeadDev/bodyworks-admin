@@ -179,6 +179,129 @@ assert.ok((await bk()).includes("n1") && !(await bk()).includes("n2"));
 assert.ok(Date.parse((await get("pos", cash)).booked.find(r => r.id === "n1").created) > Date.now() - 6e4);
 assert.equal(await st("POST", "reservations/n1/cancel", boss, {}), 204);
 assert.ok(!(await bk()).includes("n1"));
+// ---------- Attendance ----------
+{
+  const realNow = Date.now, at = iso => { Date.now = () => Date.parse(iso); }; // Manila is +08:00
+  const D = "2027-02-10", E = "2027-02-11"; // two business days; sessions last 60 days, so still signed in
+  const face = n => Array.from({ length: 128 }, (_, i) => Math.sin((i + 1) * (n + 1) * 1.7)); // made-up faces that don't resemble each other
+  const near = (n, k = 0.1) => face(n).map((x, i) => x + k * Math.cos(i * 3.1)); // the same person, seen again
+  const clock = (c, b) => raw("POST", "clock", c, b), code = async (c, b) => (await clock(c, b)).status;
+  const scan = (kind, n, side = near(n, 0.3)) => ({ act: "scan", kind, face: near(n), side, live: 0.7 });
+  const docs = async (from = D, to = from) => Object.fromEntries((await get(`clock?from=${from}&to=${to}`, boss)).map(c => [c.name + (from === to ? "" : c.day), c]));
+  at(`${D}T12:00:00+08:00`);
+  // Adding a face: only the person the owner picked, only for 30 minutes, never someone else's face
+  assert.equal(await st("PUT", "faces/ana", cash, { faces: [face(1), near(1), near(1)] }), 403);
+  assert.equal(await st("POST", "faces/ana/ask", cash, {}), 403);
+  assert.equal(await st("POST", "faces/dan/ask", boss, {}), 400); // cleaner: no attendance
+  assert.equal(await st("POST", "faces/ana/ask", boss, {}), 204);
+  assert.deepEqual([(await get("pos", cash)).addFace.id, (await get("pos", cash)).addFace.name], ["ana", "Ana"]);
+  assert.equal(await st("PUT", "faces/bea", cash, { faces: [face(1), near(1), near(1)] }), 403);
+  assert.equal(await st("PUT", "faces/ana", cash, { faces: [[1, 2], [3], []] }), 400);
+  assert.equal(await st("PUT", "faces/ana", cash, { faces: [face(1), near(1), near(1)] }), 204);
+  assert.equal((await get("pos", cash)).addFace, null);
+  assert.equal(await st("PUT", "faces/ana", cash, { faces: [face(2), near(2), near(2)] }), 403); // used up
+  assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204);
+  assert.equal(await st("PUT", "faces/bea", cash, { faces: [near(1), near(1), near(1)] }), 409); // Ana's face again
+  at(`${D}T12:31:00+08:00`); assert.equal(await st("PUT", "faces/bea", cash, { faces: [face(2), near(2), near(2)] }), 403); // too late
+  assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204); assert.equal(await st("POST", "faces/bea/no", cash, {}), 204); // said no
+  assert.equal((await get("pos", cash)).addFace, null);
+  for (const [id, n] of [["bea", 2], ["cy", 3]]) { await raw("POST", `faces/${id}/ask`, boss, {}); assert.equal(await st("PUT", "faces/" + id, cash, { faces: [face(n), near(n), near(n)] }), 204); }
+  // Saved faces never leave the server
+  assert.deepEqual((await get("faces", boss)).map(f => Object.keys(f)), [["id", "at"], ["id", "at"], ["id", "at"]]);
+  assert.equal(await st("GET", "faces", cash), 403); assert.equal(await st("GET", `clock?from=${D}&to=${D}`, cash), 403);
+  assert.ok(!("faces" in await get("backup", boss)) && "clock" in await get("backup", boss));
+  assert.deepEqual((await get("pos", cash)).staff.map(p => [p.name, p.job]), [["Ana", "Therapist"], ["Bea", "Therapist"], ["Cy", "Receptionist"]]);
+
+  // Time In: the server says who it is and when
+  const r1 = await clock(cash, { ...scan("in", 1), at: "2020-01-01" }); assert.equal(r1.status, 201);
+  assert.deepEqual(await r1.json(), { id: "ana", name: "Ana", at: `${D}T04:31:00.000Z`, in: `${D}T04:31:00.000Z` });
+  at(`${D}T13:00:00+08:00`);
+  assert.deepEqual((await (await clock(cash, scan("in", 1))).json()), { id: "ana", name: "Ana", at: `${D}T04:31:00.000Z`, already: true }); // first in
+  assert.equal(await code(cash, scan("in", 9)), 404); // a stranger
+  assert.equal(await code(cash, scan("in", 2, near(3))), 409); // the face changed between the two looks
+  assert.equal(await code(cash, { ...scan("in", 2), face: "x" }), 400);
+  assert.equal(await code(cash, { act: "in", employee: "bea" }), 400);
+  // "Not me" within a minute takes it back and stays on record
+  assert.equal(await code(cash, scan("in", 2)), 201);
+  assert.equal(await code(cash, { act: "undo", employee: "bea" }), 204);
+  assert.equal((await docs()).Bea.in, undefined); assert.equal((await docs()).Bea.log[0].why, "Not me");
+  assert.equal(await code(cash, { act: "undo", employee: "ana" }), 409); // too late
+  // The scan failed: the time waits, and counts from when they asked
+  assert.equal(await code(cash, { act: "ask", kind: "in", employee: "dan" }), 400);
+  assert.equal(await code(cash, { act: "ask", kind: "out", employee: "bea" }), 409); // not in
+  assert.equal(await code(cash, { act: "ask", kind: "in", employee: "bea" }), 201);
+  assert.equal(await st("POST", "clock/bea/answer", cash, { day: D, kind: "in", yes: true }), 403);
+  assert.equal(await st("PUT", "clock/bea", cash, { day: D, in: "12:00", why: "x" }), 403);
+  at(`${D}T15:00:00+08:00`);
+  assert.equal(await st("POST", "clock/bea/answer", boss, { day: D, kind: "in", yes: true }), 204);
+  assert.equal(await st("POST", "clock/bea/answer", boss, { day: D, kind: "in", yes: true }), 409);
+  assert.deepEqual((await docs()).Bea.in, { at: `${D}T05:00:00.000Z`, how: "approved" });
+
+  // Time Out is locked until 2 AM; leaving early asks the owner; Time In is locked after closing
+  at(`${E}T01:59:00+08:00`);
+  assert.equal(await code(cash, scan("out", 1)), 403); assert.equal((await get("pos", cash)).closed, false);
+  assert.equal(await code(cash, { act: "ask", kind: "out", employee: "bea" }), 201);
+  assert.equal(await st("POST", "clock/bea/answer", boss, { day: D, kind: "out", yes: false }), 204);
+  assert.equal((await docs()).Bea.out, undefined); assert.equal((await docs()).Bea.log.at(-1).why, "Rejected");
+  const allowance = async (from, to = from) => (await get(`report?from=${from}&to=${to}`, boss)).pay.find(p => p.name === "Ana")?.allowance || 0;
+  assert.equal(await allowance(D), 0); // in but not out: no allowance yet
+  at(`${E}T02:00:00+08:00`);
+  assert.equal(await code(cash, scan("in", 3)), 403); assert.equal((await get("pos", cash)).closed, true);
+  assert.equal(await code(cash, scan("out", 3)), 409); // Cy never timed in
+  assert.equal(await code(cash, scan("out", 1)), 201);
+  at(`${E}T02:10:00+08:00`); assert.equal(await code(cash, scan("out", 1)), 201); // last out
+  assert.equal((await docs()).Ana.out.at, `${D}T18:10:00.000Z`);
+  assert.equal(await allowance(D), 150); // no customer that day, a correct Time In and Time Out
+  // Not doubled by the owner's own mark, and a stay-in therapist gets none
+  await raw("PUT", "attendance/" + D, boss, { day: D, names: ["Ana"] }); assert.equal(await allowance(D), 150); await raw("DELETE", "attendance/" + D, boss);
+  // "Not me" on the second Time Out goes back to the first
+  assert.equal(await code(cash, { act: "undo", employee: "ana" }), 204); assert.equal((await docs()).Ana.out.at, `${D}T18:00:00.000Z`);
+
+  // Asked to leave early, then stayed and scanned: the old request is gone. A rejected Time In takes its Time Out request along
+  at(`${E}T12:00:00+08:00`); assert.equal(await code(cash, scan("in", 2)), 201);
+  assert.equal(await code(cash, { act: "ask", kind: "in", employee: "cy" }), 201);
+  at(`${E}T23:00:00+08:00`); for (const employee of ["bea", "cy"]) assert.equal(await code(cash, { act: "ask", kind: "out", employee }), 201);
+  assert.equal(await st("POST", "clock/cy/answer", boss, { day: E, kind: "out", yes: true }), 409);
+  assert.equal(await st("POST", "clock/cy/answer", boss, { day: E, kind: "in", yes: false }), 204); assert.deepEqual((await docs(E)).Cy.ask, {});
+  at("2027-02-12T02:05:00+08:00"); assert.equal(await code(cash, scan("out", 2)), 201); assert.deepEqual((await docs(E)).Bea.ask, {});
+  assert.equal(await st("POST", "clock/bea/answer", boss, { day: E, kind: "out", yes: true }), 409);
+  // The owner corrects a time; the old one, the new one and why are kept
+  at("2027-02-12T14:00:00+08:00");
+  const fix = b => st("PUT", "clock/ana", boss, { day: D, why: "Wrong time", ...b });
+  assert.equal(await fix({ in: "11:42", out: "02:05", why: "" }), 400);
+  assert.equal(await fix({ in: "", out: "02:05" }), 400);
+  assert.equal(await fix({ in: "03:00", out: "13:00" }), 400); // 3 AM is the end of that day
+  assert.equal(await fix({ in: "25:00" }), 400);
+  assert.equal(await fix({ in: "15:00", day: "2027-02-12" }), 400); // not yet
+  assert.equal(await fix({ in: "12:31", out: "02:05" }), 204);
+  let a1 = (await docs()).Ana; assert.equal(a1.in.how, "face"); // untouched times stay as scanned
+  assert.deepEqual([a1.out, a1.log.at(-1).from, a1.log.at(-1).to, a1.log.at(-1).by], [{ at: `${D}T18:05:00.000Z`, how: "owner" }, `${D}T18:00:00.000Z`, `${D}T18:05:00.000Z`, "owner"]);
+  assert.equal(await fix({ in: "12:31", out: "" }), 204); assert.equal(await allowance(D), 0);
+  assert.equal(await st("PUT", "clock/nobody", boss, { day: D, in: "12:00", why: "x" }), 400);
+  // Day off: no Time In by scan, so no allowance, unless the owner approves. Pay already earned stays. 2027-02-12 is a Friday (5)
+  const W = "2027-02-12", ana = b => st("PUT", "employees/ana", boss, { name: "Ana", role: "out", ...b });
+  assert.equal(await fix({ in: "12:31", out: "02:05" }), 204);
+  assert.equal(await ana({ off: [5, 5, 9, "x", 3], offDates: ["nope", W] }), 204);
+  assert.deepEqual((await get("employees", boss)).find(e => e.id === "ana").off, [5, 3]); // 3: Wednesday, the day already worked
+  assert.equal(await allowance(D), 150);
+  assert.equal((await get("pos", cash)).staff.find(s => s.id === "ana").off, true);
+  assert.equal(await code(cash, scan("in", 1)), 403); assert.equal(await allowance(W), 0);
+  assert.equal(await ana({ off: [4], offDates: [W] }), 204); assert.equal(await code(cash, scan("in", 1)), 403); // a single date
+  assert.equal(await st("PUT", "employees/ana", cash, { name: "Ana", role: "out" }), 403);
+  assert.equal(await code(cash, { act: "ask", kind: "in", employee: "ana" }), 201);
+  assert.equal(await st("POST", "clock/ana/answer", boss, { day: W, kind: "in", yes: true }), 204);
+  at("2027-02-13T02:05:00+08:00"); assert.equal(await code(cash, scan("out", 1)), 201); assert.equal(await allowance(W), 150);
+  at("2027-02-13T02:06:00+08:00"); assert.equal(await ana({}), 204); assert.equal((await get("pos", cash)).staff.find(s => s.id === "ana").off, false);
+  at("2027-02-13T14:00:00+08:00");
+  // Someone who leaves has their face deleted, but keeps the pay already earned
+  assert.equal(await fix({ in: "12:31", out: "02:05" }), 204);
+  assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out", active: false }), 204);
+  assert.deepEqual((await get("faces", boss)).map(f => f.id).sort(), ["bea", "cy"]); assert.equal(await allowance(D), 150);
+  assert.equal(await code(cash, scan("in", 1)), 404);
+  assert.equal(await st("PUT", "employees/ana", boss, { name: "Ana", role: "out" }), 204);
+  Date.now = realNow;
+  console.log("attendance ok");
+}
 // Every answer names the running deploy, so open screens can reload after an update
 env.VERSION = { id: "v1" }; assert.equal((await raw("GET", "me", cash)).headers.get("x-version"), "v1"); delete env.VERSION;
 assert.equal(await st("POST", "reservations/r1/cancel", cash, { reason: "x" }), 403);

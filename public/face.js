@@ -1,11 +1,9 @@
 // Finds, checks and recognizes a face, all on this device. No picture and no face data ever leaves it.
 // Three small free models (see face/v1/LICENSES.txt): find (YuNet), know (SFace), live (MiniFAS photo check).
 import * as ort from "./face/v1/ort.wasm.min.mjs";
+import { unit } from "./match.js";
 
 const DIR = "/face/v1/", SIZE = 320;
-// Scores that decide a match. ponytail: starting values; set them from the real camera test in the shop.
-export const RULES = { same: 0.42, gap: 0.05, live: 0.5, turn: 0.22, straight: 0.12, minFace: 110 };
-
 let find, know, live;
 export async function load(onStep = () => {}) {
   ort.env.wasm.wasmPaths = DIR; ort.env.logLevel = "error";
@@ -70,10 +68,6 @@ export async function describe(src, f) {
   const o = await run(know, planar(cKnow, false));
   return unit(o[know.outputNames[0]].data);
 }
-export const unit = v => { const n = Math.hypot(...v); return Float32Array.from(v, x => x / n); };
-export const alike = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
-export const average = list => unit(list[0].map((_, i) => list.reduce((s, v) => s + v[i], 0)));
-
 // 0 to 1: how sure the photo check is that this is a live person and not a printed photo or a screen
 export async function real(src, f, W, H) {
   const n = Math.max(f.w, f.h) * 1.5, x = f.x + f.w / 2 - n / 2, y = f.y + f.h / 2 - n / 2, k = 128 / n;
@@ -84,11 +78,4 @@ export async function real(src, f, W, H) {
   }
   const o = await run(live, planar(cLive, false, 255)), [yes, no] = o[live.outputNames[0]].data;
   return 1 / (1 + Math.exp(no - yes));
-}
-
-// Who is it? people: [{ name, faces: [description, ...] }]. sure is true only for a strong match clearly ahead of the next person
-export function who(d, people, rules = RULES) {
-  const [a, b] = people.map(p => ({ p, score: Math.max(...p.faces.map(f => alike(d, f))) })).sort((x, y) => y.score - x.score);
-  const score = a?.score ?? 0, next = b?.score ?? 0;
-  return { person: a?.p, score, next, sure: !!a && score >= rules.same && score - next >= rules.gap };
 }
