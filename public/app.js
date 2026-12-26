@@ -30,6 +30,7 @@ const ICONS = {
   car: '<path d="M5 17H3v-5l2-5h14l2 5v5h-2M3 12h18M9.5 17h5"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
   mega: '<path d="M3 10v4h3l8 5V5l-8 5zM18 9a4 4 0 0 1 0 6M7 14l1 6h3l-1-5"/>',
   pencil: '<path d="m4 20 1-5L16 4l4 4L9 19zM14 6l4 4"/>',
+  records: '<path d="M4 4h16v4H4zM6 8v12h12V8M10 12h4"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   rsv: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
@@ -75,7 +76,7 @@ async function start() {
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["reports", "Reports"], ["settings", "Settings"], ["more", "More"]]; // a laptop shows Reports and Settings, a phone shows More instead
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["records", "Records"], ["reports", "Analytics"], ["settings", "Settings"], ["more", "More"]]; // a phone has room for six, so Records, Analytics and Settings sit behind More there
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
@@ -87,12 +88,12 @@ function show(t) {
   if (tab === "pos" && $("#cname")) kept = busyOrder() ? { gift: $("#gift").value, idno: $("#idno").value, cname: $("#cname").value } : null;
   if (tab === "att") att?.stop();
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
-  const lit = ["reports", "settings"].includes(t) ? "more" : t === "fix" ? "staff" : t;
+  const lit = ["records", "reports", "settings"].includes(t) ? "more" : t === "fix" ? "staff" : t;
   document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit || b.dataset.tab === t ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));
   $("#main").onclick = $("#main").onchange = null;
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView, att: attView, fix: fixView })[t]();
+  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, records: recordsView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView, att: attView, fix: fixView })[t]();
 }
 // The cashier's Attendance tab has its own file, with the camera; it loads the first time the tab opens
 let att, addSeen;
@@ -132,29 +133,35 @@ function login() {
 
 // ---------- Owner: Today ----------
 // Three big numbers, anything that needs a look, who is busy right now, and one line per sale (tap for details)
-// The sales record keeps every day; Lola can page back to any day from when the record began (Marco, Dec 20 2026)
+// The Records tab keeps every day from when the record began (Marco, Dec 20 2026)
 const RECORD_FROM = "2026-12-20";
 let recAll = false; // a phone or tablet shows the last 5 sales until she taps "Show all"
-let recDay = null; // the day shown in the sales record; null = today
-async function todayView(quiet) {
-  const d = bizDay(), rd = recDay && recDay < d ? recDay : d;
-  if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
-  // Everyone is paid on Sunday for the week Monday to Sunday
-  const mon = addD(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addD(mon, 6), payday = d === sun;
-  const [t, wk, p, times] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos"), api("GET", `clock?from=${addD(d, -13)}&to=${d}`)]);
-  const r = rd === d ? t : await api("GET", `report?from=${rd}&to=${rd}`);
-  if (tab !== "today") return; // someone moved on while this was loading
-  const sum = r => { const live = r.sales.filter(s => !s.void), add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
-    const sales = add(live, "price") + add(r.history, "sales"), spent = add(r.expenses, "amount"), staff = add(r.pay, "total");
-    return { sales, people: live.length + add(r.history, "clients"), spent, staff, left: sales - spent - staff, by: k => add(live.filter(s => s.pay === k), "price") }; };
-  const a = sum(t), rs = sum(r), now = Date.now();
-
-  // Needs a look: voided sales, cancelled massages and sales paid differently than started
-  const look = [
+// Voided sales, cancelled massages and sales paid differently than started: [time, what, why]
+const lookOf = r => [
     ...r.sales.filter(s => s.void).map(s => [s.voidAt || s.at, `<b>Voided</b> ${esc(s.service)} · ${esc(s.therapist)} · ${peso(s.price)}`, s.voidReason ? `“${esc(s.voidReason)}”` : "No reason given"]),
     ...(r.cancelled || []).map(c => [c.at, `<b>Cancelled</b> ${esc(c.items.map(i => i.name).join(", "))} · ${esc(c.items.map(i => i.who).join(", "))}`, `Started ${clock(c.start)}, cancelled ${clock(c.at)}`]),
     ...r.sales.filter(s => s.startedAs && !s.void).map(s => [s.at, `<b>Changed</b> ${esc(s.service)} · ${esc(s.therapist)} · ${peso(s.price)}`, `Started as ${esc(s.startedAs)}`]),
   ].sort((x, z) => x[0] < z[0] ? 1 : -1);
+// One line per order; tap to see the details
+const ordersOf = sales => Object.values([...sales].sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
+const saleLine = l => { const s = l[0], v = l.every(x => x.void), total = l.reduce((a, x) => a + x.price, 0);
+  return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b></span><span class="by">${esc([...new Set(l.map(x => x.therapist))].join(", "))}</span><span class="cu">${esc(l.map(x => x.customer).filter(Boolean).join(", "))}${l.some(x => x.disc) ? ` <span class="tag">${DISC[l.find(x => x.disc).disc]}</span>` : ""}</span><span class="how">${v ? "Voided" : PAY[s.pay]}</span><span class="amt n">${peso(total)}</span></summary>
+      <div class="more">${l.map(x => `<div>${x.customer ? `<b>${esc(x.customer)}</b> · ` : ""}${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]} · commission ${peso(x.commission || 0)}${x.disc ? ` · ${DISC[x.disc] || x.disc} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}<div class="muted">${s.start ? `Time in ${clock(s.start)} · time out ${clock(s.at)}` : `Paid ${clock(s.at)}`}</div></div></details>`;
+};
+async function todayView(quiet) {
+  const d = bizDay();
+  if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
+  // Everyone is paid on Sunday for the week Monday to Sunday
+  const mon = addD(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addD(mon, 6), payday = d === sun;
+  const [r, wk, p, times] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos"), api("GET", `clock?from=${addD(d, -13)}&to=${d}`)]);
+  if (tab !== "today") return; // someone moved on while this was loading
+  const sum = r => { const live = r.sales.filter(s => !s.void), add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
+    const sales = add(live, "price") + add(r.history, "sales"), spent = add(r.expenses, "amount"), staff = add(r.pay, "total");
+    return { sales, people: live.length + add(r.history, "clients"), spent, staff, left: sales - spent - staff, by: k => add(live.filter(s => s.pay === k), "price") }; };
+  const a = sum(r), now = Date.now();
+
+  // Needs a look: voided sales, cancelled massages and sales paid differently than started
+  const look = lookOf(r);
 
   // Attendance that needs her: times waiting for a yes, people with no Time Out, and scans someone took back
   const dayName = x => x === d ? "" : x === bizDay(1) ? " yesterday" : " on " + fmt(x, { month: "short", day: "numeric" }), fixBtn = c => `<button class="btn ghost small" data-fix="${esc(c.emp)}" data-day="${c.day}">Fix time</button>`;
@@ -167,32 +174,26 @@ async function todayView(quiet) {
 
   // The team now: who is with a customer, who is free, and who is not here
   const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
-  const marked = t.attendance[0]?.names || [], tin = n => inNow.find(c => c.name === n), rest = p.staff.filter(s => !busy.has(s.name) && !gone.includes(s.name)), here = rest.filter(s => tin(s.name) || marked.includes(s.name));
+  const marked = r.attendance[0]?.names || [], tin = n => inNow.find(c => c.name === n), rest = p.staff.filter(s => !busy.has(s.name) && !gone.includes(s.name)), here = rest.filter(s => tin(s.name) || marked.includes(s.name));
   const away = (label, l) => l.length ? `<p class="away"><b>${label}:</b> ${esc(l.join(", "))}</p>` : "", since = n => tin(n) ? `in since ${clock(tin(n).in.at)}` : "";
   const team = [...live.sort((x, z) => x.end - z.end).map(x => [x.who, `${esc(x.name)}, ${x.done ? "finished" : "until"} ${clock(x.end)}`, x.done ? "r" : "w", x.done ? "Not paid yet" : "Busy"]),
     ...here.sort((x, z) => x.job < z.job ? 1 : x.job > z.job ? -1 : 0).map(s => [s.name, since(s.name), s.job === "Therapist" ? "g" : "", s.job === "Therapist" ? "Free" : "Reception"])];
   const coming = p.reservations.filter(x => !x.cancelled).sort((x, z) => slotKey(x.time) - slotKey(z.time));
 
-  // One line per order; tap to see the details
-  const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
-  const saleLine = l => { const s = l[0], v = l.every(x => x.void), total = l.reduce((a, x) => a + x.price, 0);
-    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b></span><span class="by">${esc([...new Set(l.map(x => x.therapist))].join(", "))}</span><span class="cu">${esc(l.map(x => x.customer).filter(Boolean).join(", "))}${l.some(x => x.disc) ? ` <span class="tag">${DISC[l.find(x => x.disc).disc]}</span>` : ""}</span><span class="how">${v ? "Voided" : PAY[s.pay]}</span><span class="amt n">${peso(total)}</span></summary>
-      <div class="more">${l.map(x => `<div>${x.customer ? `<b>${esc(x.customer)}</b> · ` : ""}${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]} · commission ${peso(x.commission || 0)}${x.disc ? ` · ${DISC[x.disc] || x.disc} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}<div class="muted">${s.start ? `Time in ${clock(s.start)} · time out ${clock(s.at)}` : `Paid ${clock(s.at)}`}</div></div></details>`; };
-
+  const orders = ordersOf(r.sales);
   $("#main").innerHTML = `
     <div class="phead2"><h2 class="ask">${longDate(d)}<small class="muted">Updated ${clock(now)}, refreshes by itself</small></h2>
       <div class="acts"><button class="btn ghost" id="gopay">${payday ? "Payday today" : "Payday is Sunday"}: ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button><button class="btn" id="addexp">＋ Add an expense</button></div></div>
     ${look.length + wait.length ? `<section class="card look"><h2>Needs a look (${look.length + wait.length})</h2><p class="msg err" id="lmsg" role="alert"></p><ul class="list">${wait.map(([what, why, btns]) => `<li class="ask1"><div class="grow">${what}<br><span class="muted">${why}</span></div><span class="abtns">${btns}</span></li>`).join("")}${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
     <section class="sum${a.left < 0 ? " loss" : ""}" aria-label="Money today">
       <div><span>Sales today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div><i aria-label="minus">−</i>
-      <div><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(t.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div><i aria-label="minus">−</i>
+      <div><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(r.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div><i aria-label="minus">−</i>
       <div><span>Therapists' pay</span><b class="n">${peso(a.staff)}</b><small>For today</small></div><i aria-label="equals">=</i>
       <div class="res"><span>${a.left < 0 ? "Loss" : "Profit"} today</span><b class="n">${peso(Math.abs(a.left))}</b><small>What is left</small></div>
     </section>
     <div class="day3">
-      <section class="card sl2${recAll ? "" : " short"}" id="record"><div class="slhead"><h2>Sales record<small>${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</small></h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
-      ${orders.length ? orders.map(saleLine).join("") + `${!recAll && orders.length > 5 ? `<button class="btn ghost wide" id="recall">Show all ${orders.length} sales</button>` : ""}<div class="foot"><span>${rs.people} ${rs.people === 1 ? "customer" : "customers"}</span><span class="n">${peso(rs.sales)}</span></div>
-      <p class="muted rsum">Cash ${peso(rs.by("cash"))}, GCash ${peso(rs.by("gcash"))}, Card ${peso(rs.by("card"))}. Commissions ${peso(r.sales.filter(s => !s.void).reduce((a, s) => a + (s.commission || 0), 0))}.${rs.spent ? ` Expenses ${peso(rs.spent)}.` : ""}</p>` : `<p class="muted">No sales ${rd === d ? "yet today" : "this day"}.</p>`}</section>
+      <section class="card sl2${recAll ? "" : " short"}" id="record"><div class="slhead"><h2>Sales today</h2><button class="btn ghost small" id="older">Older days</button></div>
+      ${orders.length ? orders.map(saleLine).join("") + `${!recAll && orders.length > 5 ? `<button class="btn ghost wide" id="recall">Show all ${orders.length} sales</button>` : ""}<div class="foot"><span>${a.people} ${a.people === 1 ? "customer" : "customers"}</span><span class="n">${peso(a.sales)}</span></div>` : `<p class="muted">No sales yet today.</p>`}</section>
       <section class="card now"><h2>Team now</h2>${team.length ? `<ul class="list">${team.map(([n, sub, cls, l]) => `<li><div class="grow"><b>${esc(n)}</b>${sub ? `${cls === "w" || cls === "r" ? "<br>" : " "}<span class="muted">${sub}</span>` : ""}</div><span class="st ${cls || "navy"}">${l}</span></li>`).join("")}</ul>` : ""}
         ${away("No Time In yet", rest.filter(s => !s.off && !here.includes(s)).map(s => s.name))}${away("Day off", rest.filter(s => s.off && !here.includes(s)).map(s => s.name))}${away("Went home", gone)}${p.staff.length ? "" : `<p class="muted">No employees yet.</p>`}</section>
       <div class="col">
@@ -202,9 +203,8 @@ async function todayView(quiet) {
       </div>
     </div>`;
   $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
-  const go = day => { recDay = day < RECORD_FROM ? RECORD_FROM : day > d ? d : day; todayView(true).then(() => $("#record").scrollIntoView({ block: "start" })); };
+  $("#older").onclick = () => { rec = { ...rec, sub: "sales", by: "day", at: addD(d, -1) }; show("records"); };
   $("#main").onclick = async e => {
-    const x = e.target.closest("[data-rd]"); if (x) return go(addD(rd, +x.dataset.rd));
     const f = e.target.closest("[data-fix]"); if (f) return fixTime(f.dataset.fix, f.dataset.day, "today");
     const y = e.target.closest("[data-yes]"); if (!y || (!y.dataset.yes && !confirmTap(y, "Tap again to reject"))) return;
     y.parentNode.querySelectorAll("button").forEach(b => b.disabled = true);
@@ -212,12 +212,66 @@ async function todayView(quiet) {
     catch (err) { $("#lmsg").textContent = "Not saved. " + err.message; y.parentNode.querySelectorAll("button").forEach(b => b.disabled = false); }
   };
   if ($("#recall")) $("#recall").onclick = () => { recAll = true; $("#record").classList.remove("short"); $("#recall").remove(); };
-  $("#rdpick").onchange = e => e.target.value && go(e.target.value);
 }
 
-// Reports and Settings are Marco's, so they sit behind More and keep Lola's tabs to four
+// ---------- Owner: records ----------
+// Every sale, Time In, Time Out and expense, one by one, for a day, week or month. Analytics has the totals.
+let rec = { sub: "sales", by: "day", at: null, who: "" };
+async function recordsView() {
+  const now = bizDay(), at = rec.at && rec.at < now ? rec.at : now, [from, last] = rec.by === "day" ? [at, at] : span(rec.by, at), to = last > now ? now : last, one = rec.by === "day";
+  const [r, emps] = await Promise.all([api("GET", `report?from=${from}&to=${to}`), api("GET", "employees")]);
+  if (tab !== "records") return;
+  const days = []; for (let x = to; x >= from && x >= RECORD_FROM; x = addD(x, -1)) days.push(x);
+  const who = rec.sub === "expenses" ? "" : rec.who, date = x => fmt(x, { weekday: "short", month: "short", day: "numeric" }), sum = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0), many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const strip = l => `<section class="sum pays3 rs" aria-label="Totals">${l.map(([k, v], i) => `<div class="${i === 2 ? "res" : ""}"><span>${k}</span><b class="n">${v}</b></div>`).join("")}</section>`;
+  // A week or month folds each day (or person) into one line; tap to open it
+  const fold = (title, right, body) => one ? body : `<details class="fold"><summary><b>${title}</b><span class="n">${right}</span></summary>${body}</details>`;
+  let html, csv;
+  if (rec.sub === "sales") {
+    const all = r.sales.filter(s => !who || s.therapist === who), live = all.filter(s => !s.void), by = k => peso(sum(live.filter(s => s.pay === k), "price"));
+    html = strip([["Customers", live.length], ["Commissions", peso(sum(live, "commission"))], ["Sales", peso(sum(live, "price"))]]) + `<section class="card sl2"><p class="muted">Cash ${by("cash")}, GCash ${by("gcash")}, Card ${by("card")}, Gift certificate ${by("gift")}</p>${days.map(d => {
+      const l = all.filter(s => s.day === d), ok = l.filter(s => !s.void), odd = lookOf({ sales: l, cancelled: (r.cancelled || []).filter(c => c.day === d && (!who || c.items.some(i => i.who === who))) });
+      return !l.length && !odd.length ? (one ? `<p class="muted">No sales this day.</p>` : "") : fold(date(d), `${many(ok.length, "customer")}, ${peso(sum(ok, "price"))}`, ordersOf(l).map(saleLine).join("") + (odd.length ? `<ul class="list odd">${odd.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul>` : "")); }).join("") || `<p class="muted">No sales in these days.</p>`}</section>`;
+    csv = [["Day", "Time in", "Paid", "Service", "Therapist", "Customer", "Where", "Payment", "Discount", "ID number", "Price", "Commission", "Voided", "Void reason"], ...all.sort((a, b) => a.at < b.at ? -1 : 1).map(s => [s.day, s.start ? hm(s.start) : "", hm(s.at), s.service, s.therapist, s.customer, WHERE[s.where || "shop"], PAY[s.pay] || s.pay, DISC[s.disc] || "", s.idNo, s.price, s.commission || 0, s.void ? "Yes" : "", s.voidReason])];
+  } else if (rec.sub === "att") {
+    // The times, plus the days the owner counted someone in without times
+    const idOf = n => emps.find(e => e.name === n)?.id, rows = [...r.clock.filter(c => c.in || c.out || Object.keys(c.ask || {}).length).map(c => ({ ...c })), ...r.attendance.flatMap(a => (a.names || []).filter(n => !r.clock.some(c => c.day === a.day && c.name === n && c.in)).map(n => ({ day: a.day, emp: idOf(n), name: n, marked: true })))].filter(c => !who || c.name === who);
+    const how = c => c.marked ? ["You counted this day", "w"] : Object.keys(c.ask || {}).length ? ["Waiting for you", "r"] : HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how] || ["", ""];
+    const open = c => c.in && !c.out && (c.day < now), times = c => c.marked ? "No times" : `${c.in ? clock(c.in.at) : "No Time In"} to ${c.out ? clock(c.out.at) : open(c) ? "no Time Out" : "still in"}`;
+    const line = (c, label) => `<li><div class="grow"><b>${label}</b><br><span class="muted n">${times(c)}</span></div>${open(c) ? `<span class="st r">No Time Out</span>` : how(c)[0] ? `<span class="st ${how(c)[1]}">${how(c)[0]}</span>` : ""}${c.emp ? `<button class="btn ghost small" data-fix="${esc(c.emp)}" data-day="${c.day}">Fix time</button>` : ""}</li>`;
+    const names = [...new Set(rows.map(c => c.name))].sort(), inDay = c => c.in || c.marked, off = one ? emps.filter(e => e.active !== false && isOff(e, at) && !names.includes(e.name) && (!who || e.name === who)).map(e => e.name) : [];
+    const missing = one ? emps.filter(e => e.active !== false && clocksIn(e) && !names.includes(e.name) && !off.includes(e.name) && (!who || e.name === who)).map(e => e.name) : [];
+    html = strip([one ? ["Day off", off.length] : ["People", names.length], ["No Time Out", rows.filter(open).length], [one ? "Came in" : "Days in", rows.filter(inDay).length]]) + `<section class="card">${one ? (rows.length ? `<ul class="list">${rows.sort((a, b) => (a.in?.at || "~") < (b.in?.at || "~") ? -1 : 1).map(c => line(c, esc(c.name))).join("")}</ul>` : `<p class="muted">No times this day.</p>`) + (missing.length ? `<p class="away"><b>No times:</b> ${esc(missing.join(", "))}</p>` : "") + (off.length ? `<p class="away"><b>Day off:</b> ${esc(off.join(", "))}</p>` : "")
+      : names.map(n => { const l = rows.filter(c => c.name === n).sort((a, b) => a.day < b.day ? 1 : -1), bad = l.filter(open).length; return fold(esc(n), `${many(l.filter(inDay).length, "day")} in${bad ? `, ${bad} with no Time Out` : ""}`, `<ul class="list">${l.map(c => line(c, date(c.day))).join("")}</ul>`); }).join("") || `<p class="muted">No times in these days.</p>`}</section>`;
+    csv = [["Day", "Name", "Time in", "Time out", "Checked by"], ...rows.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.name.localeCompare(b.name)).map(c => [c.day, c.name, hm(c.in?.at), hm(c.out?.at), how(c)[0]])];
+  } else {
+    const cats = Object.entries(r.expenses.reduce((o, e) => (o[e.cat] = (o[e.cat] || 0) + (+e.amount || 0), o), {})).sort((a, b) => b[1] - a[1]);
+    html = strip([["Entries", r.expenses.length], ["Biggest", cats[0] ? esc(cats[0][0]) : "–"], ["Expenses", peso(sum(r.expenses, "amount"))]]) + `<section class="card">${days.map(d => { const l = r.expenses.filter(e => e.day === d); return !l.length ? (one ? `<p class="muted">No expenses this day.</p>` : "") : fold(date(d), peso(sum(l, "amount")), `<ul class="list">${l.map(e => `<li><div class="grow"><b>${esc(e.cat)}</b>${e.note ? `<br><span class="muted">${esc(e.note)}</span>` : ""}</div><b class="n">${peso(e.amount)}</b></li>`).join("")}</ul>`); }).join("") || `<p class="muted">No expenses in these days.</p>`}</section>`;
+    csv = [["Day", "Expense", "Note", "Amount"], ...r.expenses.sort((a, b) => a.day < b.day ? -1 : 1).map(e => [e.day, e.cat, e.note, e.amount])];
+  }
+  const seg = (k, cur, l) => l.map(([v, t]) => `<button type="button" data-${k}="${v}" aria-pressed="${v === cur}">${t}</button>`).join("");
+  const people = [...new Set([...emps.filter(e => rec.sub === "sales" ? e.role === "in" || e.role === "out" : clocksIn(e)).map(e => e.name), ...(rec.who ? [rec.who] : [])])].sort();
+  $("#main").innerHTML = `<div class="phead2"><h2 class="ask">Records</h2><button class="btn ghost small" id="rcsv" ${csv.length > 1 ? "" : "disabled"}>Download</button><div class="subtabs" role="group" aria-label="Kind of record">${seg("sub", rec.sub, [["sales", "Sales"], ["att", "Attendance"], ["expenses", "Expenses"]])}</div></div>
+    <div class="recbar"><div class="seg tri3" role="group" aria-label="Show">${seg("by", rec.by, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}</div>
+      <div class="monthnav"><button class="btn ghost" data-mv="-1" aria-label="Earlier" ${from <= RECORD_FROM ? "disabled" : ""}>‹</button><h2 aria-live="polite">${one ? (at === now ? "Today, " : at === bizDay(1) ? "Yesterday, " : "") + fmt(at, { weekday: at < bizDay(1) ? "long" : undefined, month: "long", day: "numeric" }) : spanLabel(rec.by, [from, last])}</h2><button class="btn ghost" data-mv="1" aria-label="Later" ${last >= now ? "disabled" : ""}>›</button></div>
+      ${one ? `<input type="date" id="rday" aria-label="Go to a date" min="${RECORD_FROM}" max="${now}" value="${at}">` : ""}
+      ${rec.sub === "expenses" ? "" : `<select id="rwho" aria-label="Show one person"><option value="">Everyone</option>${people.map(n => `<option${n === rec.who ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`}</div>${html}`;
+  const go = x => { rec = { ...rec, ...x }; if (rec.at && rec.at < RECORD_FROM) rec.at = RECORD_FROM; return recordsView(); };
+  $("#main").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.fix) return fixTime(b.dataset.fix, b.dataset.day, "records");
+    if (b.dataset.sub) return go({ sub: b.dataset.sub, who: "" });
+    if (b.dataset.by) return go({ by: b.dataset.by });
+    if (b.dataset.mv) return go({ at: addD(b.dataset.mv < 0 ? from : last, +b.dataset.mv) });
+    if (b.id === "rcsv") { // the mark at the start makes Excel read ₱ and ñ; a cell that starts like a formula gets a quote so it stays text
+      const cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(["\ufeff" + csv.map(l => l.map(cell).join(",")).join("\r\n")], { type: "text/csv" })), download: `bodyworks-${{ sales: "sales", att: "attendance", expenses: "expenses" }[rec.sub]}-${from}${one ? "" : "-to-" + to}.csv` });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); } };
+  $("#main").onchange = e => { if (e.target.id === "rday" && e.target.value) go({ at: e.target.value }); if (e.target.id === "rwho") go({ who: e.target.value }); };
+}
+
+// On a phone, Records, Analytics and Settings sit behind More
 function moreView() {
-  $("#main").innerHTML = `<h2 class="ask">More</h2><div class="tiles two-tiles"><button class="tile" data-go="reports">${ic("reports")}<b>Reports</b><small>Weeks, months, years</small></button><button class="tile" data-go="settings">${ic("settings")}<b>Settings</b><small>Prices, passwords, backup</small></button></div>`;
+  $("#main").innerHTML = `<h2 class="ask">More</h2><div class="tiles two-tiles"><button class="tile" data-go="records">${ic("records")}<b>Records</b><small>Every sale and Time In</small></button><button class="tile" data-go="reports">${ic("reports")}<b>Analytics</b><small>Weeks, months, years</small></button><button class="tile" data-go="settings">${ic("settings")}<b>Settings</b><small>Prices, passwords, backup</small></button></div>`;
   $("#main").onclick = e => { const b = e.target.closest("[data-go]"); if (b) show(b.dataset.go); };
 }
 
@@ -633,8 +687,8 @@ async function fixView() {
   };
 }
 
-// ---------- Owner: reports (details for whoever helps her) ----------
-// Reports: how the business did over a week, month, year or its whole life, next to the same stretch a year before.
+// ---------- Owner: Analytics (details for whoever helps her) ----------
+// Analytics: how the business did over a week, month, year or its whole life, next to the same stretch a year before.
 // Days before the app come from the old Google Sheet (sales and clients only), stored in the "history" collection.
 const START = "2025-01-01"; // history starts here: the first full year in the old sheet with sales, clients and expenses
 const addD = (x, n) => new Date(Date.parse(x + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
