@@ -1,24 +1,31 @@
 package com.horizonsphilippines.kiosk;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
+
+import java.util.Arrays;
 
 /**
  * Splash, then the POS full screen and locked. Five quick taps on the top-left corner, or holding it for
@@ -31,15 +38,18 @@ public class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::load;
+    private final Runnable relock = this::lockIfWanted;
     private WebView web;
-    private View splash;
+    private View splash, loading, offline;
     private TextView status;
     private String loadedUrl;
     private boolean failed;
-    private final Runnable longPress = this::askPin;
+    private final Runnable slow = this::showOffline; // a network that never answers gives no error
+    private final Runnable longPress = () -> askPin(0);
     private int taps;
     private long lastTap;
     private PinDialog pin;
+    private PermissionRequest cameraAsk; // the page waiting for Android's camera question
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -49,6 +59,9 @@ public class MainActivity extends Activity {
         web = findViewById(R.id.web);
         splash = findViewById(R.id.splash);
         status = findViewById(R.id.status);
+        loading = findViewById(R.id.loading);
+        offline = findViewById(R.id.offline);
+        findViewById(R.id.offlineWifi).setOnClickListener(v -> askPin(SettingsActivity.WIFI));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -56,6 +69,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setSupportZoom(false);
+        s.setMediaPlaybackRequiresUserGesture(false); // the camera picture may start without a tap
         CookieManager.getInstance().setAcceptCookie(true); // keeps the cashier signed in
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -65,7 +79,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (!failed) splash.animate().alpha(0f).setDuration(250).withEndAction(() -> splash.setVisibility(View.GONE));
+                handler.removeCallbacks(slow);
+                if (!failed) splash.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+                    splash.setVisibility(View.GONE);
+                    showLoading();
+                });
             }
 
             @Override
@@ -77,6 +95,28 @@ public class MainActivity extends Activity {
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 recreate(); // the page crashed: start fresh instead of closing the app
                 return true;
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                // The camera only (never the microphone), and only for the POS address
+                boolean camera = Arrays.equals(r.getResources(), new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                Log.i("Kiosk", "Camera asked by " + r.getOrigin() + ": " + (camera && isPos(r.getOrigin())));
+                if (!camera || !isPos(r.getOrigin())) {
+                    r.deny();
+                } else if (Kiosk.hasCamera(MainActivity.this)) {
+                    r.grant(r.getResources());
+                } else {
+                    cameraAsk = r;
+                    requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest r) {
+                if (r == cameraAsk) cameraAsk = null;
             }
         });
 
@@ -104,8 +144,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (cameraAsk == null) return;
+        if (Kiosk.hasCamera(this)) cameraAsk.grant(cameraAsk.getResources());
+        else cameraAsk.deny();
+        cameraAsk = null;
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        handler.removeCallbacks(relock); // onResume looks again
         CookieManager.getInstance().flush();
     }
 
@@ -122,6 +172,7 @@ public class MainActivity extends Activity {
     }
 
     private void lockIfWanted() {
+        handler.removeCallbacks(relock);
         if (!Prefs.flag(this, Prefs.LOCK)) {
             Kiosk.unlock(this);
             return;
@@ -132,10 +183,12 @@ public class MainActivity extends Activity {
             if (Kiosk.pinnedOnly(this)) {
                 // Swap the weak pin for the strong lock. Unpinning finishes asynchronously, so lock again a moment later.
                 Kiosk.unlock(this);
-                handler.postDelayed(this::lockIfWanted, 1000);
+                handler.postDelayed(relock, 1000);
                 return;
             }
         }
+        // Android can tell the app it is an admin a moment before it is device owner, so keep looking until it is.
+        if (!owner) handler.postDelayed(relock, 3000);
         if (Kiosk.locked(this)) return;
         if (owner || !askedToPin) {
             askedToPin = true;
@@ -154,6 +207,8 @@ public class MainActivity extends Activity {
         status.setText(Uri.parse(loadedUrl).getHost());
         splash.setAlpha(1f);
         splash.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(slow);
+        handler.postDelayed(slow, 15_000);
         web.loadUrl(loadedUrl);
     }
 
@@ -162,9 +217,24 @@ public class MainActivity extends Activity {
         splash.animate().cancel();
         splash.setAlpha(1f);
         splash.setVisibility(View.VISIBLE);
-        status.setText(R.string.offline);
+        showOffline();
         handler.removeCallbacks(retry);
         handler.postDelayed(retry, 5000);
+    }
+
+    /** Stays up while it keeps retrying, until the POS opens. */
+    private void showOffline() {
+        handler.removeCallbacks(slow);
+        boolean connected = getSystemService(ConnectivityManager.class).getActiveNetwork() != null;
+        TextView title = findViewById(R.id.offlineTitle);
+        title.setText(connected ? R.string.offline_no_internet : R.string.offline_no_wifi);
+        loading.setVisibility(View.GONE);
+        offline.setVisibility(View.VISIBLE);
+    }
+
+    private void showLoading() {
+        offline.setVisibility(View.GONE);
+        loading.setVisibility(View.VISIBLE);
     }
 
     private boolean isPos(Uri u) {
@@ -180,18 +250,19 @@ public class MainActivity extends Activity {
             lastTap = now;
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             handler.postDelayed(longPress, 3000);
-            if (++taps >= 5) askPin();
+            if (++taps >= 5) askPin(0);
         } else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             handler.removeCallbacks(longPress);
         }
         return true;
     }
 
-    private void askPin() {
+    /** The right PIN opens the settings on this tab. */
+    private void askPin(int tab) {
         taps = 0;
         handler.removeCallbacks(longPress);
         if (pin != null && pin.isShowing()) return;
-        pin = new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        pin = new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.TAB, tab)));
         pin.show();
     }
 }

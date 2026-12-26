@@ -1,0 +1,8 @@
+Free, ready-made parts used for face attendance. They run on the tablet; nothing is sent to these projects.
+
+ort*.mjs, ort*.wasm  ONNX Runtime Web 1.31.1, Microsoft, MIT
+find.onnx            YuNet face detector (2023mar), github.com/opencv/opencv_zoo, MIT. Input changed from 640x640 to 320x320.
+know.onnx            SFace face recognizer (2021dec, int8), github.com/opencv/opencv_zoo, Apache 2.0. Weights moved out of the input list so it loads faster.
+live.onnx            MiniFAS photo and screen check (quantized), github.com/suriAI/face-antispoof-onnx, Apache 2.0
+
+MIT: opensource.org/license/mit. Apache 2.0: apache.org/licenses/LICENSE-2.0

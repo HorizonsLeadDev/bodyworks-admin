@@ -70,9 +70,10 @@ async function start() {
     $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="newn" role="status"></span></button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
-      <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
+      <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><a class="btn ghost" href="/cameratest" id="camtest">Camera test</a><button class="btn ghost" id="out">Sign out</button></div></details>`;
     tick();
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
+  if ($("#camtest")) $("#camtest").onclick = e => { if ((tab === "pos" ? busyOrder() : kept) && !confirmTap($("#camtest"), "Clears the order. Tap again")) e.preventDefault(); };
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
     const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["more", "More"]];
@@ -83,6 +84,8 @@ async function start() {
   } else show("pos");
 }
 function show(t) {
+  // Changing tabs keeps the order being made: what is typed in its boxes is put back by posView
+  if (tab === "pos" && $("#cname")) kept = busyOrder() ? { gift: $("#gift").value, idno: $("#idno").value, cname: $("#cname").value } : null;
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
   const lit = ["reports", "settings"].includes(t) ? "more" : t;
   document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
@@ -310,8 +313,14 @@ async function posView() {
     if (e.target.closest("#sell")) return sell();
   };
   $("#gift").oninput = $("#idno").oninput = $("#cname").oninput = paint;
-  reset();
+  const k = kept; kept = null;
+  // Back from another tab: carry on with the order, unless something in it was removed or already paid meanwhile
+  if (!k || (openId && !pos.open.some(o => o.id === openId)) || [...order, pick].some(it => (it.service && !svcOf(it.service)) || (it.therapist && !thOf(it.therapist)))) return reset();
+  for (const id in k) $("#" + id).value = k[id];
+  paint();
 }
+let kept = null;
+const busyOrder = () => !!(order.length || pick.service || pick.therapist || openId || $("#cname")?.value.trim());
 function reset() { pick = { where: "shop", disc: "" }; order = []; openId = null; cashIn = null; $("#gift").value = $("#idno").value = $("#cname").value = ""; $("#pmsg").textContent = ""; paint(); }
 // Paying at the end for a massage that was started
 function loadOpen(o) {
@@ -775,7 +784,7 @@ async function settingsView() {
 async function refresh() {
   if (document.hidden || !me) return;
   const typing = document.activeElement?.matches("input, select, textarea") || $("details[open]");
-  if (stale && !typing && !(tab === "pos" && (order.length || pick.service || openId))) return location.reload();
+  if (stale && !typing && !(tab === "pos" ? busyOrder() : kept)) return location.reload();
   if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
   if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
   if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
