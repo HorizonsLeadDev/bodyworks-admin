@@ -51,7 +51,7 @@ function message(icon, tone, title, line, small, buttons, secs) {
   if (secs) timer = setTimeout(() => cur === s && buttons[0][1](), secs * 1000);
 }
 const locked = kind => kind === "out"
-  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "The spa is still open. If you need to leave early, the owner has to approve it.", [["Back", home], ["I need to leave early", () => ask("out"), "ghost"]])
+  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "The spa is still open.", [["Back", home]])
   : message("lock", "navy", "The spa is closed", "", "Time In opens again at 6:00 AM. If you started work already, the owner has to approve your time.", [["Back", home], ["Ask the owner", () => ask("in"), "ghost"]]);
 
 // ---------- Ask the owner: tap your name, and the time waits for her ----------
@@ -61,7 +61,7 @@ function ask(kind, who = "") {
   screen("ask", `<div class="attl attask"><h2>Tap your name</h2><p class="muted">The owner will be asked to approve your time.</p>
     <div class="seg" role="group" aria-label="Time In or Time Out">${["in", "out"].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${label(k)}</button>`).join("")}</div>
     <div class="attn3" role="group" aria-label="Your name">${pos.staff.map(p => `<button data-who="${esc(p.id)}" aria-pressed="${p === pick}" ${can(p) ? "" : "disabled"}><b>${esc(p.name)}</b><small>${state(p)}</small></button>`).join("") || "No employees yet."}</div>
-    <div class="grow"></div><p class="msg err" id="amsg" role="alert"></p><div class="btns right"><button class="btn ghost" data-back>Back</button><button class="btn" data-send ${pick ? "" : "disabled"}>${pick ? `Send to the owner: ${esc(pick.name)}, ${label(kind)}` : "Tap your name first"}</button></div></div>`);
+    <div class="grow"></div><p class="msg err" id="amsg" role="alert"></p><div class="btns right"><button class="btn ghost" data-back>Back</button><button class="btn" data-send ${pick ? "" : "disabled"}>Confirm</button></div></div>`);
   $("#main").onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.kind) return ask(b.dataset.kind, who);
