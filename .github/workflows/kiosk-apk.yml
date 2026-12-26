@@ -72,6 +72,10 @@ jobs:
         with:
           name: kiosk-screens
           path: shots/
+      # The no-Wi-Fi screens in the log too, for checking without downloading the artifact
+      - name: No-Wi-Fi screens in the log
+        if: always()
+        run: for f in shots/1[3-6]*.png; do echo "SHOT $f"; base64 -w0 "$f"; echo; done
 
   # Opens a camera page in the app on a newer Android (with a newer browser inside).
   camera:

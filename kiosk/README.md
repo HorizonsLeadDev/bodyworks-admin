@@ -2,7 +2,7 @@
 
 A small Android app that turns the shop's Samsung tablet into a POS-only device. It shows the POS (admin.bodyworkscebu.com) full screen and locks the tablet to it. It replaces Fully Kiosk. It is installed from an APK, not from Google Play.
 
-- **Splash** in Horizons Blue while the POS loads, and "No internet, retrying…" when Wi-Fi is down (it retries every 5 seconds).
+- **Splash** in Horizons Blue while the POS loads, and a "not connected" screen when Wi-Fi or the internet is down. It retries every 5 seconds and has a **Choose Wi-Fi** button (owner PIN).
 - **POS, locked**: no status bar, Home, Back or notifications. Links to other websites do nothing. The camera works for the POS address only (face attendance); the microphone never does.
 - **Owner PIN**: tap the BodyWorks logo in the top-left corner 5 times quickly, or hold it for 3 seconds. The tablet buzzes on each tap. 5 wrong PINs lock the keypad for 1 minute.
 - **Settings**: POS address, change PIN, keep screen on, start on boot, lock to this app, lock status, Exit kiosk, Reload POS. The **Security** tab shows recent PIN attempts and can remove device owner. **Wi-Fi** shows the connection and opens Android's Wi-Fi list. **About** shows the version, the tablet and the USB steps. Settings close by themselves after 2 minutes untouched.

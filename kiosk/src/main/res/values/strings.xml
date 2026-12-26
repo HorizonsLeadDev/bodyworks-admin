@@ -3,7 +3,10 @@
     <string name="app_name">Horizons Kiosk</string>
     <string name="starting">Starting BodyWorks POS</string>
     <string name="footer">BUILT BY HORIZONS · CEBU</string>
-    <string name="offline">No internet, retrying…</string>
+    <string name="offline_no_wifi">This tablet is not connected to Wi-Fi</string>
+    <string name="offline_no_internet">Can\'t reach the internet</string>
+    <string name="offline_sub">The POS opens by itself when the internet is back.\nTo change the Wi-Fi network, you need the owner PIN.</string>
+    <string name="offline_wifi">Choose Wi-Fi</string>
 
     <string name="pin_title">Owner PIN</string>
     <string name="pin_sub">Enter your PIN to open kiosk settings</string>

@@ -26,6 +26,9 @@ import java.util.function.Consumer;
 
 /** Owner-only settings: Kiosk settings, Security, Wi-Fi, About. Closes itself after 2 minutes untouched. */
 public class SettingsActivity extends Activity {
+    static final String TAB = "tab"; // which tab to open on
+    static final int WIFI = 2;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = () -> {
         if (Prefs.hasPin(this)) finish();
@@ -84,7 +87,7 @@ public class SettingsActivity extends Activity {
         about.setText(getString(R.string.about_text, version(), Build.MANUFACTURER + " " + Build.MODEL, Build.VERSION.RELEASE));
         TextView side = find(R.id.version);
         side.setText(getString(R.string.side_version, version()));
-        show(0);
+        show(getIntent().getIntExtra(TAB, 0));
     }
 
     @Override

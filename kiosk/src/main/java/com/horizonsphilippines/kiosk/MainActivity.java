@@ -3,6 +3,7 @@ package com.horizonsphilippines.kiosk;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -39,11 +40,12 @@ public class MainActivity extends Activity {
     private final Runnable retry = this::load;
     private final Runnable relock = this::lockIfWanted;
     private WebView web;
-    private View splash;
+    private View splash, loading, offline;
     private TextView status;
     private String loadedUrl;
     private boolean failed;
-    private final Runnable longPress = this::askPin;
+    private final Runnable slow = this::showOffline; // a network that never answers gives no error
+    private final Runnable longPress = () -> askPin(0);
     private int taps;
     private long lastTap;
     private PinDialog pin;
@@ -57,6 +59,9 @@ public class MainActivity extends Activity {
         web = findViewById(R.id.web);
         splash = findViewById(R.id.splash);
         status = findViewById(R.id.status);
+        loading = findViewById(R.id.loading);
+        offline = findViewById(R.id.offline);
+        findViewById(R.id.offlineWifi).setOnClickListener(v -> askPin(SettingsActivity.WIFI));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -74,7 +79,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (!failed) splash.animate().alpha(0f).setDuration(250).withEndAction(() -> splash.setVisibility(View.GONE));
+                handler.removeCallbacks(slow);
+                if (!failed) splash.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+                    splash.setVisibility(View.GONE);
+                    showLoading();
+                });
             }
 
             @Override
@@ -198,6 +207,8 @@ public class MainActivity extends Activity {
         status.setText(Uri.parse(loadedUrl).getHost());
         splash.setAlpha(1f);
         splash.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(slow);
+        handler.postDelayed(slow, 15_000);
         web.loadUrl(loadedUrl);
     }
 
@@ -206,9 +217,24 @@ public class MainActivity extends Activity {
         splash.animate().cancel();
         splash.setAlpha(1f);
         splash.setVisibility(View.VISIBLE);
-        status.setText(R.string.offline);
+        showOffline();
         handler.removeCallbacks(retry);
         handler.postDelayed(retry, 5000);
+    }
+
+    /** Stays up while it keeps retrying, until the POS opens. */
+    private void showOffline() {
+        handler.removeCallbacks(slow);
+        boolean connected = getSystemService(ConnectivityManager.class).getActiveNetwork() != null;
+        TextView title = findViewById(R.id.offlineTitle);
+        title.setText(connected ? R.string.offline_no_internet : R.string.offline_no_wifi);
+        loading.setVisibility(View.GONE);
+        offline.setVisibility(View.VISIBLE);
+    }
+
+    private void showLoading() {
+        offline.setVisibility(View.GONE);
+        loading.setVisibility(View.VISIBLE);
     }
 
     private boolean isPos(Uri u) {
@@ -224,18 +250,19 @@ public class MainActivity extends Activity {
             lastTap = now;
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             handler.postDelayed(longPress, 3000);
-            if (++taps >= 5) askPin();
+            if (++taps >= 5) askPin(0);
         } else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             handler.removeCallbacks(longPress);
         }
         return true;
     }
 
-    private void askPin() {
+    /** The right PIN opens the settings on this tab. */
+    private void askPin(int tab) {
         taps = 0;
         handler.removeCallbacks(longPress);
         if (pin != null && pin.isShowing()) return;
-        pin = new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        pin = new PinDialog(this, () -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.TAB, tab)));
         pin.show();
     }
 }
