@@ -9,7 +9,7 @@ const timed = async (k, p) => { const t = performance.now(), r = await p(); ms[k
 const mid = a => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0;
 
 async function camera() {
-  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
   v.srcObject = stream; await v.play(); size = `${v.videoWidth} × ${v.videoHeight}`;
 }
 function off() { stream?.getTracks().forEach(t => t.stop()); stream = v.srcObject = null; }
@@ -48,19 +48,21 @@ async function add() {
   say(`${name} is added`, "Now tap Scan a person.", "#7fd6c0");
 }
 
-// Three straight looks with the photo check, then a turn to a side picked at random, then the answer
+// The photo check only scores here, it refuses nobody: on the shop tablet it called a real person a photo.
+// The scores of real people and of tricks, side by side, show what limit works there, if any.
+// Five straight looks with the photo check, then a turn to a side picked at random, then the answer
 async function scan(trick) {
-  const t0 = performance.now(), end = t0 + LIMIT, out = { what: trick ? "Photo or phone" : "Person", live: 0, score: 0, next: 0 };
+  const t0 = performance.now(), end = t0 + LIMIT, out = { what: trick ? "Photo or phone" : "Person", score: 0, next: 0 };
   try {
-    const s = []; for (let i = 0; i < 3; i++) s.push(await look(end, "Look straight at the camera", straight, true));
+    const s = []; for (let i = 0; i < 5; i++) s.push(await look(end, "Look straight at the camera", straight, true));
     out.live = mid(s.map(x => x.live)); const d = F.average(s.map(x => x.d)), toLeft = Math.random() < 0.5;
     const m = F.who(d, people); out.score = m.score; out.next = m.next;
     const side = await look(end, `Now turn a little to your ${toLeft ? "left" : "right"}`, toLeft ? left : right);
-    out.answer = out.live < R.live ? "Looks like a photo" : F.alike(d, side.d) < 0.3 ? "The face changed" : m.sure ? m.person.name : "Not sure who";
-    out.in = out.live >= R.live && m.sure && out.answer === m.person.name;
+    out.answer = F.alike(d, side.d) < 0.3 ? "The face changed" : m.sure ? m.person.name : "Not sure who";
+    out.in = m.sure && out.answer === m.person.name;
   } catch (e) { if (stopped) throw e; out.answer = e.message; out.in = false; }
   out.sec = (performance.now() - t0) / 1000; tries.push(out);
-  if (trick) { out.good = !out.in; say(out.in ? "The trick worked" : "The trick was stopped", out.answer, out.in ? "#e06b5f" : "#7fd6c0"); }
+  if (trick) { out.good = !out.in; say(out.in ? "The trick got past the head turn" : "The trick was stopped", out.in ? "Matched as " + out.answer : out.answer, out.in ? "#e06b5f" : "#7fd6c0"); }
   else if (out.in) { say(out.answer + "?", `${out.sec.toFixed(1)} seconds. Is this right?`, "#7fd6c0"); $("#judge").hidden = false; }
   else { out.good = false; say("Not recognized", out.answer, "#f0b35a"); }
 }
@@ -76,11 +78,14 @@ function buttons(busy) {
 }
 function draw() {
   const real = tries.filter(t => t.what === "Person"), judged = real.filter(t => t.good !== undefined), ok = judged.filter(t => t.good), bad = judged.filter(t => t.in && !t.good), tr = tries.filter(t => t.what !== "Person");
+  const lives = a => a.map(t => t.live).filter(x => x !== undefined), rl = lives(ok), tl = lives(tr), range = a => a.length ? `${Math.min(...a).toFixed(2)} to ${Math.max(...a).toFixed(2)}` : "no tries yet";
+  const apart = rl.length && tl.length ? Math.min(...rl) > Math.max(...tl) ? "ok" : "no" : "";
   const line = (label, n, of, pass) => `<p>${label}: <span class="${!of ? "" : pass ? "ok" : "no"}">${of ? `${n} of ${of}` : "no tries yet"}</span></p>`;
   $("#sum").innerHTML = line("Recognized", ok.length, judged.length, ok.length >= judged.length * 0.95)
     + line("Under 10 seconds", ok.filter(t => t.sec < 10).length, ok.length, ok.filter(t => t.sec < 10).length >= ok.length * 0.9)
-    + line("Wrong person", bad.length, judged.length, !bad.length) + line("Photo or phone tricks stopped", tr.filter(t => t.good).length, tr.length, tr.every(t => t.good)) + `<p>People added: ${people.length}</p>`;
-  $("#log").innerHTML = tries.map((t, i) => `<tr><td>${i + 1}</td><td>${t.what}</td><td class="${t.good === undefined ? "" : t.good ? "ok" : "no"}">${t.answer}</td><td>${t.sec.toFixed(1)}</td><td>${t.score.toFixed(2)}</td><td>${t.next.toFixed(2)}</td><td>${t.live.toFixed(2)}</td></tr>`).reverse().join("");
+    + line("Wrong person", bad.length, judged.length, !bad.length) + line("Tricks stopped by the head turn", tr.filter(t => t.good).length, tr.length, tr.every(t => t.good))
+    + `<p>Photo check, people: <span class="${apart}">${range(rl)}</span> · tricks: <span class="${apart}">${range(tl)}</span></p><p>People added: ${people.length}</p>`;
+  $("#log").innerHTML = tries.map((t, i) => `<tr><td>${i + 1}</td><td>${t.what}</td><td class="${t.good === undefined ? "" : t.good ? "ok" : "no"}">${t.answer}</td><td>${t.sec.toFixed(1)}</td><td>${t.score.toFixed(2)}</td><td>${t.next.toFixed(2)}</td><td>${t.live?.toFixed(2) ?? "–"}</td></tr>`).reverse().join("");
   $("#dev").innerHTML = `<p>Find a face ${mid(ms.find).toFixed(0)} ms · recognize ${mid(ms.know).toFixed(0)} ms · photo check ${mid(ms.live).toFixed(0)} ms</p><p>Loaded in ${(loadMs / 1000).toFixed(1)} s · ${threads} at a time · camera ${size || "not opened yet"}</p><p id="ua"></p>`;
   $("#ua").textContent = navigator.userAgent;
 }

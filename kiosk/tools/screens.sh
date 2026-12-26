@@ -92,23 +92,25 @@ adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
 # then open the POS by itself once the internet is back. These steps fail the run.
 bad=0
 check() { if grep -q "$2" /tmp/u.xml; then echo "OK: $1"; else echo "FAILED: $1"; bad=1; fi; }
-dump() { adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb pull /sdcard/u.xml /tmp/u.xml > /dev/null; }
+dump() { rm -f /tmp/u.xml; adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb pull /sdcard/u.xml /tmp/u.xml > /dev/null; }
 adb shell svc wifi disable; adb shell svc data disable; sleep 3
 for i in 1 2 3 4 5; do adb shell input tap 60 60; done
 sleep 2; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
 sleep 2; tap_id reload
-shot 13-no-wifi 8; dump; check "says there is no Wi-Fi" "not connected to Wi-Fi"
-sleep 6; dump; check "still says so after a retry" "not connected to Wi-Fi"
+shot 13-no-wifi 5; dump; check "says there is no Wi-Fi" "not connected to Wi-Fi"
+sleep 12; dump; check "still says so after a retry" "not connected to Wi-Fi"
 tap_id offlineWifi; sleep 1; tap_id k1; tap_id k2; tap_id k3; tap_id k4; tap_id kOk
 shot 14-wifi-tab 2; dump; check "the PIN opens the Wi-Fi tab" "id/chooseWifi"
-tap_id chooseWifi
+adb logcat -c; tap_id chooseWifi
 shot 15-wifi-list 4; dump; check "Android's Wi-Fi list opens" 'package="com.android.settings'
-adb shell dumpsys activity activities | grep mLockTaskModeState
+adb logcat -d | grep "START u0"
 adb shell svc wifi enable; adb shell svc data enable; sleep 12
 adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell input keyevent KEYCODE_BACK
-shot 16-back-online 15; dump
-if grep -qE "id/offlineWifi|id/loading|id/chooseWifi" /tmp/u.xml; then echo "FAILED: the POS comes back by itself"; bad=1; else check "the POS comes back by itself" "id/web"; fi
+shot 16-back-online 15
+# The screen reader can't read the POS page while its cursor blinks, so look at the app's own view list: G = splash gone
+adb shell dumpsys activity top > /tmp/u.xml; grep "app:id/splash" /tmp/u.xml
+check "the POS comes back by itself" "{[0-9a-f]* G.*app:id/splash}"
 if adb shell dumpsys activity activities | grep mLockTaskModeState=LOCKED; then echo "OK: locked again"; else echo "FAILED: locked again"; bad=1; fi
 
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" | tail -60
