@@ -58,7 +58,7 @@ const locked = kind => kind === "out"
 function ask(kind, who = "") {
   const state = p => p.out ? `Out at ${clock(p.out)}` : p.ask.includes(kind) ? "Waiting for the owner" : p.in ? `In since ${clock(p.in)}` : p.ask.includes("in") ? "Time In is waiting for the owner" : "Not in yet";
   const can = p => !p.ask.includes(kind) && !p.out && (kind === "in" ? !p.in : p.in || p.ask.includes("in")), pick = pos.staff.find(p => p.id === who && can(p));
-  screen("ask", `<div class="attl attask"><h2>Tap your name</h2><p class="muted">The owner will be asked to approve your time.</p>
+  screen("ask", `<div class="attl attask"><h2>Tap your name</h2>
     <div class="seg" role="group" aria-label="Time In or Time Out">${["in", "out"].map(k => `<button data-kind="${k}" aria-pressed="${k === kind}">${label(k)}</button>`).join("")}</div>
     <div class="attn3" role="group" aria-label="Your name">${pos.staff.map(p => `<button data-who="${esc(p.id)}" aria-pressed="${p === pick}" ${can(p) ? "" : "disabled"}><b>${esc(p.name)}</b><small>${state(p)}</small></button>`).join("") || "No employees yet."}</div>
     <div class="grow"></div><p class="msg err" id="amsg" role="alert"></p><div class="btns right"><button class="btn ghost" data-back>Back</button><button class="btn" data-send ${pick ? "" : "disabled"}>Confirm</button></div></div>`);
