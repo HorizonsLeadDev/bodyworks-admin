@@ -25,7 +25,7 @@ export const ALLOWANCE = 150;
 // Discounts (Marco, 2026-12-20): senior citizen or PWD 10%, student 5%, with the ID number kept on the sale. Commission is on the discounted price.
 // "pwd" is only on sales from before senior and PWD were merged.
 export const DISCOUNTS = { senior: 0.1, student: 0.05 };
-const SESSION_DAYS = 60, MAX_FAILS = 8, LOCK_MIN = 15;
+const SESSION_DAYS = 60, MAX_FAILS = 8, MAX_FAILS_ALL = 40, LOCK_MIN = 15;
 
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
 const ok = () => new Response(null, { status: 204 });
@@ -90,17 +90,20 @@ async function session(req, env) {
   return s;
 }
 async function login(req, env) {
-  const ip = req.headers.get("cf-connecting-ip") || "local", tid = (await sha("ip:" + ip)).slice(0, 32);
-  const t = await get(env, "throttle", tid) || { fails: 0, since: 0 };
-  if (t.fails >= MAX_FAILS && Date.now() - t.since < LOCK_MIN * 60e3) return fail(`Too many wrong passwords. Try again in ${LOCK_MIN} minutes.`, 429);
-  let pw; try { pw = str(JSON.parse(await req.text()).password, 200); } catch { return fail("Bad document", 400); }
   // Says so plainly when the secret is missing, instead of a confusing "wrong password"
   if (!env.OWNER_PASSWORD) return fail("The owner password is not set up in Cloudflare yet (OWNER_PASSWORD secret).", 503);
+  const ip = req.headers.get("cf-connecting-ip") || "local", tid = (await sha("ip:" + ip)).slice(0, 32);
+  // Per device, plus a cap across all devices so guesses spread over many IPs are slowed too. Signed-in devices are not affected.
+  const t = await get(env, "throttle", tid) || { fails: 0, since: 0 }, g = await get(env, "throttle", "all") || { fails: 0, since: 0 };
+  const locked = x => Date.now() - x.since < LOCK_MIN * 60e3;
+  if ((t.fails >= MAX_FAILS && locked(t)) || (g.fails >= MAX_FAILS_ALL && locked(g))) return fail(`Too many wrong passwords. Try again in ${LOCK_MIN} minutes.`, 429);
+  let pw; try { pw = str(JSON.parse(await req.text()).password, 200); } catch { return fail("Bad document", 400); }
   let role = null, gen = 0;
   if (env.OWNER_PASSWORD && pw && same(await sha(pw), await sha(env.OWNER_PASSWORD))) { role = "owner"; gen = (await sha("gen:" + env.OWNER_PASSWORD)).slice(0, 12); }
   else { const c = await get(env, "settings", "cashier"); if (c?.hash && pw && same(await pbkdf2(pw, c.salt), c.hash)) { role = "cashier"; gen = c.gen || 0; } }
   if (!role) {
-    await put(env, "throttle", tid, Date.now() - t.since > LOCK_MIN * 60e3 ? { fails: 1, since: Date.now() } : { fails: t.fails + 1, since: t.since });
+    const bump = x => locked(x) ? { fails: x.fails + 1, since: x.since } : { fails: 1, since: Date.now() };
+    await put(env, "throttle", tid, bump(t)); await put(env, "throttle", "all", bump(g));
     return fail("Wrong password", 401);
   }
   await del(env, "throttle", tid);
@@ -371,7 +374,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "cashier-password" && method === "PUT") {
     const pw = str((await body()).password, 200);
-    if (pw.length < 6) return fail("Use at least 6 characters", 400);
+    if (pw.length < 8) return fail("Use at least 8 characters", 400);
     const salt = crypto.randomUUID(), gen = ((await get(env, "settings", "cashier"))?.gen || 0) + 1;
     await put(env, "settings", "cashier", { salt, hash: await pbkdf2(pw, salt), gen, set: businessDay() });
     return ok();
@@ -412,11 +415,12 @@ export default {
     if (col === "logout" && req.method === "POST") { const t = tokenOf(req); if (t) await del(env, "sessions", await sha(t)); return new Response(null, { status: 204, headers: { "set-cookie": cookie("", 0) } }); }
     const me = await session(req, env);
     if (!me) return fail("Sign in required", 401);
-    try {
-      const res = await api(req, env, me, col, id, sub, url);
-      if (env.VERSION?.id) res.headers.set("x-version", env.VERSION.id); // changes with every deploy, so open screens know to reload
-      return res;
-    }
+    let res;
+    try { res = await api(req, env, me, col, id, sub, url); }
     catch (e) { if (e === 0 || e instanceof SyntaxError) return fail("Bad document", 400); throw e; }
+    // Money data: never kept in a browser or proxy cache
+    res.headers.set("cache-control", "no-store"); res.headers.set("x-content-type-options", "nosniff");
+    if (env.VERSION?.id) res.headers.set("x-version", env.VERSION.id); // changes with every deploy, so open screens know to reload
+    return res;
   },
 };

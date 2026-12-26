@@ -838,7 +838,7 @@ async function settingsView() {
   const recentPen = penalties.filter(p => p.day >= bizDay(31)).sort((a, b) => a.day < b.day ? 1 : -1);
   $("#main").innerHTML = `<h2 class="ask">Settings</h2><div class="set2"><div class="col">
     <div class="card"><h2>Cashier password</h2><p class="muted">The cashier signs in on the shop phone with this. Changing it signs out every cashier phone.</p>
-      <form class="row" id="cpw"><div><label for="np">New cashier password</label><input id="np" minlength="6" required autocomplete="off"></div><button class="btn">Save</button></form><p class="msg" id="cpwmsg" role="status"></p></div>
+      <form class="row" id="cpw"><div><label for="np">New cashier password</label><input id="np" minlength="8" required autocomplete="off"></div><button class="btn">Save</button></form><p class="msg" id="cpwmsg" role="status"></p></div>
     <div class="card"><h2>Penalties</h2><p class="muted">Taken off the therapist's pay for absence or another violation. </p>
       <form class="row" id="addpen"><div><label for="pt">Therapist</label><select id="pt">${therapists.map(t => `<option>${esc(t.name)}</option>`).join("")}</select></div>
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
