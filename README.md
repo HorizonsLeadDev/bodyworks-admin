@@ -10,9 +10,10 @@ Internal app for BodyWorks Massage, separate from the public site (repo bodywork
   - The camera picture never leaves the tablet. It sends 128 numbers per look, and worker.js decides who it is (`public/match.js`), so saved faces are never sent to a device and are not in the backup. A face is deleted when the employee is removed.
   - The photo check (`real` in `public/face.js`) only saves a score with each scan. It refuses nobody, because in tests it called real people photos. The head turn and the owner's list are what stop tricks, so a photo that is tilted well could still pass.
 - **Owner screens**, made for an owner in her 90s: big text, one thing per screen.
-  - Today: money in, spent, what each therapist is owed for the week (Monday to Sunday; everyone is paid on Sunday), and the month so far.
+  - Today: sales, expenses, therapists' pay and profit, who is busy or free, the cash drawer, today's bookings and sales, and anything that needs a look.
   - Expenses: tap a picture button (Laundry, Electricity, Receptionist...), type the amount, Save.
-  - Reports: Week / Month / Year / All time, each compared with the same days a year before: sales, clients, per client, best weekdays, busiest hours, therapists, services, expenses, payments. Days from Jan 2025 until the app come from the old Google Sheet (daily sales and clients, in the `history` collection, imported once by SQL in the D1 console; never committed here).
+  - Records: every sale, Time In and Time Out, and expense, one by one, by day, week or month, with a CSV download. Starts Dec 20, 2026.
+  - Analytics (`#reports`): Week / Month / Year / All time, each compared with the same days a year before: sales, clients, per client, best weekdays, busiest hours, therapists, services, expenses, payments. Days from Jan 2025 until the app come from the old Google Sheet (daily sales and clients, in the `history` collection, imported once by SQL in the D1 console; never committed here).
   - Employees: add, remove and set roles (stay-in, stay-out, cashier, miscellaneous). Only therapists show in the POS.
   - Settings: cashier password, penalties, prices, gift certificate codes, backup.
 
