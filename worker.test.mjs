@@ -326,3 +326,14 @@ assert.equal(await st("GET", "me", boss), 401);
 console.log("all ok");
 // A missing secret says so instead of "wrong password"
 { const r = await worker.fetch(new Request("http://x/api/login", { method: "POST", body: JSON.stringify({ password: "x" }), headers: { "content-type": "application/json" } }), { DB }); if (r.status !== 503) throw new Error("missing secret should be 503, got " + r.status); console.log("missing secret ok"); }
+// Cloudflare joins a header that two matching blocks both set, and browsers then apply the stricter one: that blocked the face scan on the live site
+{ const rules = {}; let at;
+  for (const l of readFileSync(new URL("./public/_headers", import.meta.url), "utf8").split("\n")) {
+    if (/^[/h]/.test(l)) rules[at = l.trim()] = { sets: [], drops: [] };
+    else if (/^\s+! /.test(l)) rules[at].drops.push(l.trim().slice(2).toLowerCase());
+    else if (/^\s+\S/.test(l)) rules[at].sets.push(l.trim().split(":")[0].toLowerCase());
+  }
+  const all = rules["/*"].sets;
+  assert.ok(all.includes("content-security-policy") && all.includes("permissions-policy"));
+  for (const [path, r] of Object.entries(rules)) if (path !== "/*") assert.deepEqual(r.sets.filter(h => all.includes(h) && !r.drops.includes(h)), [], path + " repeats a header of /*");
+  console.log("headers ok"); }
