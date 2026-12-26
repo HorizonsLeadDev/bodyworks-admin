@@ -62,7 +62,7 @@ const monthOf = d => d.slice(0, 7), lastDay = m => { const [y, n] = m.split("-")
 let me, tab;
 async function start() {
   try { me = await api("GET", "me"); } catch { return; }
-  document.body.classList.toggle("big", me.role === "owner");
+  document.body.classList.toggle("big", me.role === "owner"); document.body.classList.toggle("own", me.role === "owner");
   if (me.role === "cashier") {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
@@ -75,7 +75,7 @@ async function start() {
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
-    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["more", "More"]];
+    const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["reports", "Reports"], ["settings", "Settings"], ["more", "More"]]; // a laptop shows Reports and Settings, a phone shows More instead
     $("#tabs").hidden = false;
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
@@ -88,10 +88,9 @@ function show(t) {
   if (tab === "att") att?.stop();
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
   const lit = ["reports", "settings"].includes(t) ? "more" : t === "fix" ? "staff" : t;
-  document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit || b.dataset.tab === t ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));
   $("#main").onclick = $("#main").onchange = null;
-  $("#main").classList.toggle("wide", t === "today");
   scrollTo(0, 0);
   ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView, att: attView, fix: fixView })[t]();
 }
@@ -117,7 +116,7 @@ function confirmTap(b, text) {
 
 function login() {
   att?.stop(); tab = null; $("#main").onclick = $("#main").onchange = null; // nothing from the old screen may draw over the sign-in form
-  $("#tabs").hidden = true; $("#who").textContent = ""; $("#ctabs")?.remove(); document.body.classList.remove("pos");
+  $("#tabs").hidden = true; $("#who").textContent = ""; $("#ctabs")?.remove(); document.body.classList.remove("pos", "own");
   document.body.classList.add("big");
   $("#main").innerHTML = `<form class="center card" id="lf"><img class="mark" src="/img/logo.png" alt="BodyWorks Massage" width="260" height="86"><h2>Welcome</h2><label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required autofocus>
@@ -135,6 +134,7 @@ function login() {
 // Three big numbers, anything that needs a look, who is busy right now, and one line per sale (tap for details)
 // The sales record keeps every day; Lola can page back to any day from when the record began (Marco, Dec 20 2026)
 const RECORD_FROM = "2026-12-20";
+let recAll = false; // a phone or tablet shows the last 5 sales until she taps "Show all"
 let recDay = null; // the day shown in the sales record; null = today
 async function todayView(quiet) {
   const d = bizDay(), rd = recDay && recDay < d ? recDay : d;
@@ -165,38 +165,42 @@ async function todayView(quiet) {
     ...(c.day >= bizDay(1) ? (c.log || []).filter(l => l.why === "Not me").map(l => [`Someone tapped “Not me” after a scan as <b>${esc(c.name)}</b>`, `Time ${l.kind} ${clock(l.from)} was taken back${dayName(c.day)}.`, fixBtn(c)]) : []),
   ]), inNow = times.filter(c => c.day === d && c.in && !c.out).sort((x, z) => x.in.at < z.in.at ? -1 : 1), gone = times.filter(c => c.day === d && c.out).map(c => c.name);
 
-  // Right now: massages started and not paid yet
+  // The team now: who is with a customer, who is free, and who is not here
   const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
-  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && !gone.includes(n) && (!p.staff.some(s => s.name === n && s.off) || inNow.some(c => c.name === n)) && (!inToday || inToday.includes(n) || inNow.some(c => c.name === n)));
-
-  const off = p.staff.filter(s => s.off && !s.in && !busy.has(s.name)).map(s => s.name);
+  const marked = t.attendance[0]?.names || [], tin = n => inNow.find(c => c.name === n), rest = p.staff.filter(s => !busy.has(s.name) && !gone.includes(s.name)), here = rest.filter(s => tin(s.name) || marked.includes(s.name));
+  const away = (label, l) => l.length ? `<p class="away"><b>${label}:</b> ${esc(l.join(", "))}</p>` : "", since = n => tin(n) ? `in since ${clock(tin(n).in.at)}` : "";
+  const team = [...live.sort((x, z) => x.end - z.end).map(x => [x.who, `${esc(x.name)}, ${x.done ? "finished" : "until"} ${clock(x.end)}`, x.done ? "r" : "w", x.done ? "Not paid yet" : "Busy"]),
+    ...here.sort((x, z) => x.job < z.job ? 1 : x.job > z.job ? -1 : 0).map(s => [s.name, since(s.name), s.job === "Therapist" ? "g" : "", s.job === "Therapist" ? "Free" : "Reception"])];
+  const coming = p.reservations.filter(x => !x.cancelled).sort((x, z) => slotKey(x.time) - slotKey(z.time));
 
   // One line per order; tap to see the details
   const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
   const saleLine = l => { const s = l[0], v = l.every(x => x.void), total = l.reduce((a, x) => a + x.price, 0);
-    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b> · ${esc([...new Set(l.map(x => x.therapist))].join(", "))}${l.some(x => x.customer) ? `<small>${esc(l.map(x => x.customer).filter(Boolean).join(", "))}</small>` : ""}${l.some(x => x.disc) ? ` <span class="tag">${DISC[l.find(x => x.disc).disc]}</span>` : ""}</span><span class="amt n">${peso(total)}<small>${v ? "voided" : PAY[s.pay]}</small></span></summary>
+    return `<details class="sale${v ? " void" : ""}"><summary><span class="t n">${clock(s.at)}</span><span class="what"><b>${esc([...new Set(l.map(x => x.service))].join(", "))}</b></span><span class="by">${esc([...new Set(l.map(x => x.therapist))].join(", "))}</span><span class="cu">${esc(l.map(x => x.customer).filter(Boolean).join(", "))}${l.some(x => x.disc) ? ` <span class="tag">${DISC[l.find(x => x.disc).disc]}</span>` : ""}</span><span class="how">${v ? "Voided" : PAY[s.pay]}</span><span class="amt n">${peso(total)}</span></summary>
       <div class="more">${l.map(x => `<div>${x.customer ? `<b>${esc(x.customer)}</b> · ` : ""}${esc(x.service)} with ${esc(x.therapist)} · ${WHERE[x.where || "shop"]} · commission ${peso(x.commission || 0)}${x.disc ? ` · ${DISC[x.disc] || x.disc} ID ${esc(x.idNo)}, was ${peso(x.list)}` : ""}${x.void ? ` · voided${x.voidReason ? ": " + esc(x.voidReason) : ""}` : ""}</div>`).join("")}<div class="muted">${s.start ? `Time in ${clock(s.start)} · time out ${clock(s.at)}` : `Paid ${clock(s.at)}`}</div></div></details>`; };
 
   $("#main").innerHTML = `
-    <p class="hello">${longDate(d)}<small class="muted">Updated ${clock(now)} · refreshes by itself</small></p>
-    ${look.length + wait.length ? `<section class="card look"><h2>Needs a look · ${look.length + wait.length}</h2><p class="msg err" id="lmsg" role="alert"></p><ul class="list">${wait.map(([what, why, btns]) => `<li class="ask1"><div class="grow">${what}<br><span class="muted">${why}</span></div><span class="abtns">${btns}</span></li>`).join("")}${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
-    <div class="three">
-      <div class="big-card in"><span>Sales today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
-      <div class="big-card out"><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(t.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div>
-      <div class="big-card pl ${a.left < 0 ? "loss" : ""}"><span>${a.left < 0 ? "Loss" : "Profit"} today</span><b class="n">${peso(Math.abs(a.left))}</b><small>after pay and expenses</small></div>
-    </div>
-    <div class="two">
-      <section class="card drawer"><h2>Cash drawer</h2><p class="dr n">${peso(PETTY + a.by("cash"))}</p><p class="muted">₱2,000 petty cash + ${peso(a.by("cash"))} cash sales</p>
-        <p class="muted small">GCash ${peso(a.by("gcash"))} · Card ${peso(a.by("card"))}</p></section>
-      <section class="card now"><h2>Right now</h2>${live.length || free.length || off.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}${off.length ? `<li><div class="grow"><b>${esc(off.join(", "))}</b></div><span class="st">Day off</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
-      ${inNow.length ? `<section class="card now"><h2>In now · ${inNow.length} ${inNow.length === 1 ? "person" : "people"}</h2><ul class="list">${inNow.map(c => `<li><b class="grow">${esc(c.name)}</b><span class="n">${clock(c.in.at)}</span></li>`).join("")}</ul></section>` : ""}
-    </div>
-    <section class="card sl2" id="record"><div class="slhead"><h2>Sales record</h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
-      <p class="rdname">${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</p>
-      ${orders.length ? orders.map(saleLine).join("") + `<div class="foot"><span>${r.sales.filter(s => !s.void).length} customers</span><span class="n">${peso(rs.sales)}</span></div>
-      <p class="muted small rsum">Cash ${peso(rs.by("cash"))} · GCash ${peso(rs.by("gcash"))} · Card ${peso(rs.by("card"))} · Commissions ${peso(r.sales.filter(s => !s.void).reduce((a, s) => a + (s.commission || 0), 0))}${r.expenses.length ? ` · Expenses ${peso(r.expenses.reduce((a, e) => a + (+e.amount || 0), 0))}` : ""}</p>` : `<p class="muted">No sales ${rd === d ? "yet today" : "this day"}.</p>`}</section>
-    <div class="split"><button class="btn huge" id="addexp">＋ Add an expense</button>
-    <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>`;
+    <div class="phead2"><h2 class="ask">${longDate(d)}<small class="muted">Updated ${clock(now)}, refreshes by itself</small></h2>
+      <div class="acts"><button class="btn ghost" id="gopay">${payday ? "Payday today" : "Payday is Sunday"}: ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button><button class="btn" id="addexp">＋ Add an expense</button></div></div>
+    ${look.length + wait.length ? `<section class="card look"><h2>Needs a look (${look.length + wait.length})</h2><p class="msg err" id="lmsg" role="alert"></p><ul class="list">${wait.map(([what, why, btns]) => `<li class="ask1"><div class="grow">${what}<br><span class="muted">${why}</span></div><span class="abtns">${btns}</span></li>`).join("")}${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
+    <section class="sum${a.left < 0 ? " loss" : ""}" aria-label="Money today">
+      <div><span>Sales today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div><i aria-label="minus">−</i>
+      <div><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(t.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div><i aria-label="minus">−</i>
+      <div><span>Therapists' pay</span><b class="n">${peso(a.staff)}</b><small>For today</small></div><i aria-label="equals">=</i>
+      <div class="res"><span>${a.left < 0 ? "Loss" : "Profit"} today</span><b class="n">${peso(Math.abs(a.left))}</b><small>What is left</small></div>
+    </section>
+    <div class="day3">
+      <section class="card sl2${recAll ? "" : " short"}" id="record"><div class="slhead"><h2>Sales record<small>${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</small></h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
+      ${orders.length ? orders.map(saleLine).join("") + `${!recAll && orders.length > 5 ? `<button class="btn ghost wide" id="recall">Show all ${orders.length} sales</button>` : ""}<div class="foot"><span>${rs.people} ${rs.people === 1 ? "customer" : "customers"}</span><span class="n">${peso(rs.sales)}</span></div>
+      <p class="muted rsum">Cash ${peso(rs.by("cash"))}, GCash ${peso(rs.by("gcash"))}, Card ${peso(rs.by("card"))}. Commissions ${peso(r.sales.filter(s => !s.void).reduce((a, s) => a + (s.commission || 0), 0))}.${rs.spent ? ` Expenses ${peso(rs.spent)}.` : ""}</p>` : `<p class="muted">No sales ${rd === d ? "yet today" : "this day"}.</p>`}</section>
+      <section class="card now"><h2>Team now</h2>${team.length ? `<ul class="list">${team.map(([n, sub, cls, l]) => `<li><div class="grow"><b>${esc(n)}</b>${sub ? `${cls === "w" || cls === "r" ? "<br>" : " "}<span class="muted">${sub}</span>` : ""}</div><span class="st ${cls || "navy"}">${l}</span></li>`).join("")}</ul>` : ""}
+        ${away("No Time In yet", rest.filter(s => !s.off && !here.includes(s)).map(s => s.name))}${away("Day off", rest.filter(s => s.off && !here.includes(s)).map(s => s.name))}${away("Went home", gone)}${p.staff.length ? "" : `<p class="muted">No employees yet.</p>`}</section>
+      <div class="col">
+        <section class="card drawer"><h2>Cash drawer should have</h2><p class="dr n">${peso(PETTY + a.by("cash"))}</p><p class="muted">₱2,000 petty cash + ${peso(a.by("cash"))} cash sales</p>
+          <dl class="sums"><div><dt>GCash today</dt><dd class="n">${peso(a.by("gcash"))}</dd></div><div><dt>Card today</dt><dd class="n">${peso(a.by("card"))}</dd></div></dl></section>
+        <section class="card bktoday"><h2>Bookings today</h2>${coming.length ? `<ul class="list">${coming.map(x => `<li><span class="tm n">${hhmm(x.time)}</span><div class="grow"><b>${esc(x.customer)}</b>${x.people > 1 ? ` (${x.people})` : ""}<br><span class="muted">${esc(x.serviceName)}</span></div></li>`).join("")}</ul>` : `<p class="muted">No bookings today.</p>`}</section>
+      </div>
+    </div>`;
   $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
   const go = day => { recDay = day < RECORD_FROM ? RECORD_FROM : day > d ? d : day; todayView(true).then(() => $("#record").scrollIntoView({ block: "start" })); };
   $("#main").onclick = async e => {
@@ -207,6 +211,7 @@ async function todayView(quiet) {
     try { await api("POST", `clock/${y.dataset.emp}/answer`, { day: y.dataset.day, kind: y.dataset.kind, yes: !!y.dataset.yes }); todayView(true); }
     catch (err) { $("#lmsg").textContent = "Not saved. " + err.message; y.parentNode.querySelectorAll("button").forEach(b => b.disabled = false); }
   };
+  if ($("#recall")) $("#recall").onclick = () => { recAll = true; $("#record").classList.remove("short"); $("#recall").remove(); };
   $("#rdpick").onchange = e => e.target.value && go(e.target.value);
 }
 
@@ -219,10 +224,13 @@ function moreView() {
 // ---------- Owner: add an expense, one step per screen ----------
 async function expenseView(step = 1, pick = {}) {
   if (step === 1) {
-    const today = (await api("GET", "expenses")).filter(e => e.day >= bizDay(1)).sort((a, b) => a.day < b.day ? 1 : -1);
-    $("#main").innerHTML = `<h2 class="ask">What did you pay for?</h2>
+    const recent = (await api("GET", "expenses")).filter(e => e.day >= bizDay(1)).sort((a, b) => a.day < b.day ? 1 : -1);
+    if (tab !== "expense") return;
+    const list = (label, day) => { const l = recent.filter(e => e.day === day), sum = l.reduce((a, e) => a + (+e.amount || 0), 0);
+      return `<section class="card"><div class="slhead"><h2>${label}</h2><b class="n">${peso(sum)}</b></div>${l.length ? `<ul class="list">${l.map(e => `<li><div class="grow"><b>${esc(e.cat)}</b>${e.note ? `<br><span class="muted">${esc(e.note)}</span>` : ""}</div><b class="n">${peso(e.amount)}</b><button class="btn danger small" data-del="${e.id}" aria-label="Remove ${esc(e.cat)} ${peso(e.amount)}">Remove</button></li>`).join("")}</ul>` : `<p class="muted">Nothing yet.</p>`}</section>`; };
+    $("#main").innerHTML = `<h2 class="ask">What did you pay for?</h2><div class="exp2">
       <div class="tiles">${EXP.map((x, i) => `<button class="tile" data-i="${i}">${ic(x.icon)}<b>${x.cat}</b>${x.note ? `<small>${x.note}</small>` : ""}</button>`).join("")}</div>
-      <section class="card"><h2>Expenses today and yesterday</h2>${today.length ? `<ul class="list">${today.map(e => `<li><div class="grow"><b>${esc(e.cat)}</b><br><span class="muted">${e.day === bizDay() ? "Today" : "Yesterday"}${e.note ? " · " + esc(e.note) : ""}</span></div><b class="n">${peso(e.amount)}</b><button class="btn danger small" data-del="${e.id}">Remove</button></li>`).join("")}</ul>` : `<p class="muted">Nothing yet.</p>`}</section>`;
+      <div class="col">${list("Today", bizDay())}${list("Yesterday", bizDay(1))}</div></div>`;
     $("#main").onclick = async e => {
       const t = e.target.closest(".tile"); if (t) return expenseView(2, { ...EXP[t.dataset.i], day: bizDay() });
       const d = e.target.closest("[data-del]"); if (d && confirmTap(d, "Tap again to remove")) { await api("DELETE", "expenses/" + d.dataset.del); expenseView(); }
@@ -233,7 +241,7 @@ async function expenseView(step = 1, pick = {}) {
   if (step === 2) {
     $("#main").innerHTML = `<button class="btn ghost" id="back">‹ Back</button>
       <h2 class="ask">${ic(pick.icon)} ${pick.cat}</h2>
-      <form id="ef"><label for="amt" class="ask-sub">How much?</label>
+      <form id="ef" class="slim"><label for="amt" class="ask-sub">How much?</label>
         <div class="money"><span aria-hidden="true">₱</span><input id="amt" type="number" inputmode="decimal" min="1" step="0.01" required value="${pick.amount || ""}" autofocus></div>
         ${pick.cat === "Other" ? `<label for="note" class="ask-sub">What was it for?</label><input id="note" required maxlength="100">` : ""}
         <p class="ask-sub">When?</p>
@@ -492,7 +500,7 @@ async function salesView() {
 }
 
 // ---------- Owner: Payday ----------
-// Every therapist is paid on Sunday for Monday to Sunday. One card each with the pay slip, and Mark as paid once the money is handed over.
+// Every therapist is paid on Sunday for Monday to Sunday. One row each with a pay slip, and Mark as paid once the money is handed over.
 let payWeek = 0; // 0 = this week, 1 = last week
 async function payView() {
   const monOf = x => addD(x, -((new Date(x + "T12:00:00Z").getUTCDay() + 6) % 7));
@@ -509,85 +517,87 @@ async function payView() {
   // Time Out opens at 2 AM, after payday, so on payday the ₱150 of people still in is not counted yet
   const today = bizDay(), later = r.clock.filter(c => c.day === today && c.in && !c.out && r.stayOut.includes(c.emp) && !r.sales.some(s => !s.void && s.day === today && s.therapist === c.name) && !r.attendance.some(a => a.day === today && a.names?.includes(c.name))).map(c => c.name);
   $("#main").innerHTML = `
-    <h2 class="ask">Payday · Sunday, ${fmt(sun, { month: "long", day: "numeric" })}</h2>
-    <div class="seg" role="group" aria-label="Week"><button type="button" data-w="0" aria-pressed="${!payWeek}">This week</button><button type="button" data-w="1" aria-pressed="${!!payWeek}">Last week</button></div>
-    <p class="muted">${short(mon)} to ${short(sun)}. Tap Mark as paid after handing over the money.</p>
-    ${later.length ? `<p class="card"><b>${esc(later.join(", "))}</b>: today's ₱150 is added after they time out at 2 AM. To pay it now, tap their name in “Who's in today” on the Employees page first.</p>` : ""}
-    ${r.pay.length ? r.pay.map(p => { const x = done[p.name]; return `<section class="card payc ${x ? "paid" : ""}" data-name="${esc(p.name)}">
-      <div class="emp-head"><b>${esc(p.name)}</b>${x ? `<span class="st g">✓ Paid ${fmt(x.at.slice(0, 10), { month: "short", day: "numeric" })}</span>` : `<span class="badge ${p.role}">${p.role === "out" ? "Stay-out" : "Stay-in"}</span>`}</div>
-      <dl class="sums">
-        <div><dt>${p.clients} ${p.clients === 1 ? "customer" : "customers"} · ${peso(p.sales)} sales</dt><dd class="n">${peso(p.commission)}</dd></div>
-        ${p.allowance ? `<div><dt>Allowance · ${p.days} ${p.days === 1 ? "day" : "days"} in</dt><dd class="n">${peso(p.allowance)}</dd></div>` : ""}
-        ${p.penalties ? `<div><dt>Penalty</dt><dd class="n neg">− ${peso(p.penalties)}</dd></div>` : ""}
-        <div class="total"><dt>To pay</dt><dd class="n">${peso(p.total)}</dd></div>
-        ${x && x.amount !== p.total ? `<div><dt>Paid ${peso(x.amount)}. Pay changed since then</dt><dd class="n neg">${p.total > x.amount ? "+ " : "− "}${peso(Math.abs(p.total - x.amount))}</dd></div>` : ""}</dl>
-      <details><summary>Show pay slip</summary>${slip(p)}</details>
-      ${x ? `<button class="btn ghost wide" data-undo="${esc(x.id)}">Not paid yet</button>` : `<button class="btn huge" data-paid>Mark as paid · ${peso(p.total)}</button>`}</section>`; }).join("")
-      + `<div class="card total-card"><b>Total this week</b><span><span class="st ${nPaid === r.pay.length ? "g" : "w"}">${nPaid} of ${r.pay.length} paid</span> <b class="n">${peso(total)}</b></span></div>`
+    <div class="phead2"><h2 class="ask">Payday, Sunday ${fmt(sun, { month: "long", day: "numeric" })}<small class="muted">For ${short(mon)} to ${short(sun)}. Tap Mark as paid after handing over the money.</small></h2>
+    <div class="seg" role="group" aria-label="Week"><button type="button" data-w="0" aria-pressed="${!payWeek}">This week</button><button type="button" data-w="1" aria-pressed="${!!payWeek}">Last week</button></div></div>
+    ${r.pay.length ? `<section class="sum pays3" aria-label="This payday"><div><span>Total pay</span><b class="n">${peso(total)}</b></div><div><span>Paid already</span><b class="n">${nPaid} of ${r.pay.length}</b></div><div class="res"><span>Still to pay</span><b class="n">${peso(r.pay.filter(p => !done[p.name]).reduce((a, p) => a + p.total, 0))}</b></div></section>` : ""}
+    ${later.length ? `<p class="card"><b>${esc(later.join(", "))}</b>: today's ₱150 is added after they time out at 2 AM. To pay it now, open their name on the Employees page and tap “Count today as a day in” first.</p>` : ""}
+    ${r.pay.length ? `<section class="card"><table class="payt"><thead><tr><th>Name</th><th class="r">Customers</th><th class="r">Commission</th><th class="r">Allowance</th><th class="r">Penalty</th><th class="r">To pay</th><th></th></tr></thead><tbody>${r.pay.map((p, i) => { const x = done[p.name], cell = (l, v, c = "") => `<td class="r ${c}" data-l="${l}">${v}</td>`; return `<tr data-name="${esc(p.name)}" class="${x ? "paid" : ""}">
+        <td><b>${esc(p.name)}</b><small>${p.role === "out" ? "Stay-out" : "Stay-in"}</small><small class="ph">${p.clients} ${p.clients === 1 ? "customer" : "customers"}, ${peso(p.sales)} sales<br>Commission ${peso(p.commission)}${p.allowance ? `, allowance ${peso(p.allowance)}` : ""}${p.penalties ? `, <span class="neg">penalty ${peso(p.penalties)}</span>` : ""}</small></td>${cell("Customers", `${p.clients}<small>${peso(p.sales)} sales</small>`)}${cell("Commission", peso(p.commission))}${cell("Allowance", p.allowance ? `${peso(p.allowance)}<small>${p.days} ${p.days === 1 ? "day" : "days"} in</small>` : "–", p.allowance ? "" : "no")}${cell("Penalty", p.penalties ? "− " + peso(p.penalties) : "–", p.penalties ? "neg" : "no")}
+        <td class="r pay" data-l="To pay"><b>${peso(p.total)}</b>${x && x.amount !== p.total ? `<small class="neg">Paid ${peso(x.amount)}, pay changed by ${p.total > x.amount ? "+" : "−"}${peso(Math.abs(p.total - x.amount))}</small>` : ""}</td>
+        <td class="r act"><button class="btn ghost small" data-slip aria-expanded="false" aria-controls="slip${i}">Pay slip</button>${x ? `<span class="st g">✓ Paid ${fmt(x.at.slice(0, 10), { month: "short", day: "numeric" })}</span><button class="btn ghost small" data-undo="${esc(x.id)}">Undo</button>` : `<button class="btn small" data-paid>Mark as paid</button>`}</td></tr>
+        <tr class="slip" id="slip${i}" hidden><td colspan="7">${slip(p)}</td></tr>`; }).join("")}</tbody></table></section>`
       : `<p class="muted">No customers this week yet.</p>`}`;
   $("#main").onclick = async e => {
     const w = e.target.closest("[data-w]"); if (w) { payWeek = +w.dataset.w; return payView(); }
     const b = e.target.closest("button"), card = b?.closest("[data-name]"); if (!card) return;
     const p = r.pay.find(x => x.name === card.dataset.name);
-    if ("paid" in b.dataset && confirmTap(b, `Tap again: paid ${peso(p.total)} to ${p.name}`)) { await api("PUT", `payouts/${mon}-${slug(p.name)}`, { week: mon, day: sun, name: p.name, amount: p.total, at: new Date().toISOString() }); payView(); }
+    if ("slip" in b.dataset) { const s = card.nextElementSibling; s.hidden = !s.hidden; b.setAttribute("aria-expanded", !s.hidden); return; }
+    if ("paid" in b.dataset && confirmTap(b, `Tap again: ${peso(p.total)}`)) { await api("PUT", `payouts/${mon}-${slug(p.name)}`, { week: mon, day: sun, name: p.name, amount: p.total, at: new Date().toISOString() }); payView(); }
     if (b.dataset.undo && confirmTap(b, "Tap again to undo")) { await api("DELETE", "payouts/" + b.dataset.undo); payView(); }
   };
 }
 
 // ---------- Owner: employees ----------
-let timesDay = null, facesOpen = false, offOpen = false; // the day shown in Times (null = today)
-async function staffView() {
+let timesDay = null, openEmp = null; // the day shown in the table (null = today), and who is open beside it: an employee id, "new" or null
+async function staffView(note) {
   // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
-  const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces")]), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
-  const ths = now.filter(e => e.role === "in" || e.role === "out"), offToday = ths.filter(e => isOff(e, day)), single = ths.flatMap(e => (e.offDates || []).filter(x => x >= day).map(x => [e, x])).sort((a, b) => a[1] < b[1] ? -1 : 1);
-  const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
+  const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces")]);
+  if (tab !== "staff") return;
+  const here = att.find(a => a.id === day)?.names || [], byRole = (a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name), now = all.filter(e => e.active !== false).sort(byRole), past = all.filter(e => e.active === false);
+  const th = e => e.role === "in" || e.role === "out", ths = now.filter(th), cur = openEmp === "new" ? "new" : now.find(e => e.id === openEmp), ahead = e => (e.offDates || []).filter(x => x >= day).sort();
+  const roleBtns = (r0, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === r0}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
+  const row = e => { const c = times.find(c => c.emp === e.id) || {}, how = HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how], week = DAYS.filter(([n]) => e.off?.includes(n)).map(x => x[1]).join(", ");
+    return `<tr class="${cur === e ? "on" : ""}"><td><b>${esc(e.name)}</b><small>${ROLE[e.role]?.[0] || ""}</small></td>
+      ${clocksIn(e) ? `<td class="n tm">${c.in ? `${clock(c.in.at)}${c.out ? ` to ${clock(c.out.at)}` : td === day ? " <small>Still in</small>" : ""}` : isOff(e, td) ? "Day off" : td === day ? "Not in yet" : "No times"}${c.in && !c.out && td !== day ? ` <span class="st r">No Time Out</span>` : ""}</td><td class="hw">${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="dof">${week || "–"}</td><td class="fc">${faces.some(f => f.id === e.id) ? "Saved" : "Not yet"}</td>` : `<td class="tm"></td><td class="hw"></td><td class="dof"></td><td class="fc"></td>`}
+      <td class="r act">${clocksIn(e) ? `<button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button>` : ""}<button class="btn ghost small" data-open="${esc(e.id)}" aria-label="Edit ${esc(e.name)}">Edit</button></td></tr>`; };
+  const person = e => { const f = faces.find(f => f.id === e.id);
+    return `<section class="card side" data-id="${esc(e.id)}"><div class="slhead"><h2>${esc(e.name)}</h2><button class="btn ghost small" data-close>Close</button></div><p class="msg" id="fmsg" role="status"></p>
+      ${th(e) ? `<h3>Weekly day off</h3><p class="muted">No Time In and no ₱150 that day, unless you approve one.</p><div class="offd" role="group" aria-label="Weekly day off of ${esc(e.name)}">${DAYS.map(([n, l]) => `<button type="button" data-off="${n}" aria-pressed="${!!e.off?.includes(n)}">${l}</button>`).join("")}</div>
+        <form class="row" id="offf"><div><label for="od">Off on one date only</label><input id="od" type="date" min="${day}" required></div><button class="btn small">Add</button></form>
+        ${ahead(e).length ? `<ul class="list">${ahead(e).map(x => `<li><span class="grow">${longDate(x)}</span><button class="btn danger small" data-offdel="${x}">Remove</button></li>`).join("")}</ul>` : ""}` : ""}
+      ${clocksIn(e) ? `<h3>Face for Time In</h3><p class="muted">${f ? `Saved ${fmt(f.at.slice(0, 10), { month: "short", day: "numeric" })}.` : "Not saved yet. The Attendance tab on the POS tablet opens the camera for them."}</p><div class="abtns"><button class="btn small${f ? " ghost" : ""}" data-face>${f ? "Scan again" : "Add face"}</button>${f ? `<button class="btn danger small" data-unface>Delete face</button>` : ""}</div>` : ""}
+      ${th(e) ? `<h3>Came in today without a Time In?</h3><button type="button" class="btn ghost small" data-in="${esc(e.name)}" aria-pressed="${here.includes(e.name)}">${here.includes(e.name) ? "✓ Today counts as a day in" : "Count today as a day in"}</button>` : ""}
+      <h3>Role</h3>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger small" data-rm>Remove ${esc(e.name)}</button></section>`; };
+  const adding = `<form class="card side" id="adde"><div class="slhead"><h2>Add an employee</h2><button type="button" class="btn ghost small" data-close>Close</button></div><label for="en">Name</label><input id="en" required maxlength="60" autocomplete="off">
+      <h3>Role</h3>${roleBtns("", "Role")}<p class="msg err" id="aerr" role="alert"></p><button class="btn wide">Add employee</button></form>`;
+  const single = ths.flatMap(e => ahead(e).map(x => [e.name, x])).sort((a, b) => a[1] < b[1] ? -1 : 1);
+  const offs = `<section class="card side offs"><h2>Day offs</h2>${ths.some(e => e.off?.length) || single.length ? `<dl class="sums">${DAYS.map(([n, l]) => [l, ths.filter(e => e.off?.includes(n)).map(e => e.name)]).filter(x => x[1].length).map(([l, names]) => `<div><dt>Every ${l}</dt><dd>${esc(names.join(", "))}</dd></div>`).join("")}${single.map(([n, x]) => `<div><dt>${fmt(x, { weekday: "short", month: "short", day: "numeric" })}</dt><dd>${esc(n)}</dd></div>`).join("")}</dl>` : `<p class="muted">None set yet.</p>`}<p class="muted">To change a day off, tap Edit beside the name.</p></section>`;
   $("#main").innerHTML = `
-    <h2 class="ask">Employees</h2>
-    <section class="card"><div class="slhead"><h2>Times ${td === day ? "today" : "that day"}</h2><div class="daynav"><button class="btn ghost" data-td="-1" aria-label="Day before">‹</button><button class="btn ghost" data-td="1" aria-label="Next day" ${td >= day ? "disabled" : ""}>›</button></div></div><p class="rdname">${longDate(td)}</p>
-      <div class="scroll"><table class="times"><thead><tr><th>Name</th><th>Time in</th><th>Time out</th><th>How</th><th class="r">Change</th></tr></thead><tbody>${now.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id) || {}, how = HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how];
-        return `<tr><td><b>${esc(e.name)}</b><small>${e.role === "cashier" ? "Receptionist" : "Therapist"}</small></td><td class="n">${c.in ? clock(c.in.at) : td !== day ? "–" : isOff(e, day) ? "Day off" : "Not in yet"}</td><td class="n">${c.out ? clock(c.out.at) : !c.in ? "" : td === day ? "Still in" : `<span class="st r">No time out</span>`}</td><td>${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="r"><button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button></td></tr>`; }).join("")}</tbody></table></div>
-      <p class="muted small">A stay-out therapist with a Time In and a Time Out gets the ₱150 allowance, even with no customer.</p></section>
-    <details class="card" id="offs" ${offOpen ? "open" : ""}><summary>Day offs${offToday.length ? ` · off today: ${esc(offToday.map(e => e.name).join(", "))}` : ""}</summary><p class="muted">Tap the days each therapist is off every week. A day off has no Time In and no ₱150, unless you approve one.</p><p class="msg err" id="omsg" role="alert"></p>
-      <ul class="list">${ths.map(e => `<li class="offr"><b>${esc(e.name)}</b><span class="offd" role="group" aria-label="Weekly day off of ${esc(e.name)}">${DAYS.map(([n, l]) => `<button type="button" data-off="${n}" data-emp="${esc(e.id)}" aria-pressed="${!!e.off?.includes(n)}">${l}</button>`).join("")}</span></li>`).join("") || `<li class="muted">No therapists yet.</li>`}</ul>
-      <p class="ask-sub">Off on one date only</p><form class="row" id="offf"><div><label for="ow">Therapist</label><select id="ow" required>${ths.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</select></div><div><label for="od">Date</label><input id="od" type="date" min="${day}" required></div><button class="btn">Add</button></form>
-      ${single.length ? `<ul class="list">${single.map(([e, x]) => `<li><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${longDate(x)}</span></div><button class="btn danger small" data-offdel="${x}" data-emp="${esc(e.id)}">Remove</button></li>`).join("")}</ul>` : ""}</details>
-    <details class="card" id="faces" ${facesOpen ? "open" : ""}><summary>Add a face · ${now.filter(e => clocksIn(e) && faces.some(f => f.id === e.id)).length} of ${now.filter(clocksIn).length} saved</summary><p class="muted">Pick the person here. The Attendance tab on the POS tablet then opens the camera for them.</p><p class="msg" id="fmsg" role="status"></p>
-      <ul class="list">${now.filter(clocksIn).map(e => { const f = faces.find(f => f.id === e.id); return `<li class="ask1"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${f ? "Saved " + fmt(f.at.slice(0, 10), { month: "short", day: "numeric" }) : "No face yet"}</span></div><span class="abtns"><button class="btn small${f ? " ghost" : ""}" data-face="${esc(e.id)}">${f ? "Scan again" : "Add"}</button>${f ? `<button class="btn danger small" data-unface="${esc(e.id)}">Delete</button>` : ""}</span></li>`; }).join("")}</ul></details>
-    <section class="card"><h2>Who's in today</h2><p class="muted">For a therapist who came in but has no times above. Stay-out therapists get the ₱150 allowance for each day in.</p>
-      <div class="chk" role="group" aria-label="Who's in today">${now.filter(e => e.role === "in" || e.role === "out").map(e => `<button type="button" data-in="${esc(e.name)}" aria-pressed="${here.includes(e.name)}">${here.includes(e.name) ? "✓ " : ""}${esc(e.name)}</button>`).join("")}</div></section>
-    ${now.length ? now.map(e => `<section class="card emp" data-id="${esc(e.id)}"><div class="emp-head"><b>${esc(e.name)}</b><span class="badge ${e.role}">${ROLE[e.role]?.[0] || e.role}</span></div>
-      <details><summary>Change role or remove</summary>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger wide" data-rm>Remove ${esc(e.name)}</button></details></section>`).join("") : `<p class="muted">No employees yet.</p>`}
-    <form class="card" id="adde"><h2>Add an employee</h2><label for="en">Name</label><input id="en" required maxlength="60" autocomplete="off">
-      <p class="ask-sub">Role</p>${roleBtns("", "Role")}<p class="msg err" id="aerr" role="alert"></p><button class="btn huge">Add employee</button></form>
-    ${past.length ? `<details class="card"><summary>Past employees (${past.length})</summary><ul class="list">${past.map(e => `<li data-id="${esc(e.id)}"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${ROLE[e.role]?.[0] || ""}</span></div><button class="btn ghost small" data-back>Bring back</button></li>`).join("")}</ul></details>` : ""}`;
-  const save = e => api("PUT", "employees/" + e.id, e);
+    <div class="phead2"><h2 class="ask">Employees</h2><div class="acts"><button class="btn" data-open="new">＋ Add an employee</button></div></div>
+    <div class="emp2${cur ? " has" : ""}"><section class="card tl"><div class="slhead"><h2>${td === day ? "Today" : td === bizDay(1) ? "Yesterday" : "Times that day"}<small>${longDate(td)}</small></h2><div class="daynav"><button class="btn ghost" data-td="-1" aria-label="Day before">‹</button><button class="btn ghost" data-td="1" aria-label="Next day" ${td >= day ? "disabled" : ""}>›</button></div></div>
+      ${now.length ? `<table class="times"><thead><tr><th>Name</th><th>Time in and out</th><th>Checked by</th><th>Day off</th><th>Face</th><th></th></tr></thead><tbody>${now.map(row).join("")}</tbody></table>
+      <p class="muted fine">A stay-out therapist with a Time In and a Time Out gets the ₱150 allowance, even with no customer.</p>` : `<p class="muted">No employees yet.</p>`}
+      ${past.length ? `<details><summary>Past employees (${past.length})</summary><ul class="list">${past.map(e => `<li data-id="${esc(e.id)}"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${ROLE[e.role]?.[0] || ""}</span></div><button class="btn ghost small" data-back>Bring back</button></li>`).join("")}</ul></details>` : ""}</section>
+    ${cur === "new" ? adding : cur ? person(cur) : offs}</div>`;
+  const say = (text, bad) => { const m = $("#fmsg"); if (m) { m.className = "msg " + (bad ? "err" : "ok"); m.textContent = text; } };
+  if (note) say(note);
+  // Saves one change, then draws the page again; a failed save says so in the open panel
+  const put = async (e, note) => { try { await api("PUT", "employees/" + e.id, e); await staffView(note); } catch (err) { say("Not saved. " + err.message, true); } };
   $("#main").onclick = async ev => {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.td) { timesDay = addD(td, +b.dataset.td); return staffView(); }
     if (b.dataset.fix) return fixTime(b.dataset.fix, td, "staff");
-    if (b.dataset.off || b.dataset.offdel) { const e = all.find(x => x.id === b.dataset.emp), flip = (l = [], v) => l.includes(v) ? l.filter(x => x !== v) : [...l, v];
-      if (b.dataset.offdel && !confirmTap(b, "Tap again")) return;
-      if (b.dataset.off) e.off = flip(e.off, +b.dataset.off); else e.offDates = flip(e.offDates, b.dataset.offdel);
-      return saveOff(e); }
-    if (b.dataset.face) { facesOpen = true; const n = all.find(e => e.id === b.dataset.face).name; b.disabled = true;
-      try { await api("POST", `faces/${b.dataset.face}/ask`, {}); $("#fmsg").className = "msg ok"; $("#fmsg").textContent = `Now go to the POS tablet with ${n}. The Attendance tab asks for the face. This works for 30 minutes.`; }
-      catch (err) { $("#fmsg").className = "msg err"; $("#fmsg").textContent = err.message; }
-      b.disabled = false; return; }
-    if (b.dataset.unface) { if (confirmTap(b, "Tap again to delete")) { facesOpen = true; await api("DELETE", "faces/" + b.dataset.unface); staffView(); } return; }
-    if (b.dataset.in) { const n = b.dataset.in, names = here.includes(n) ? here.filter(x => x !== n) : [...here, n]; await api("PUT", "attendance/" + day, { day, names }); return staffView(); }
-    const card = b.closest("[data-id]"), emp = card && all.find(x => x.id === card.dataset.id);
+    if (b.dataset.open || "close" in b.dataset) { const was = openEmp; openEmp = b.dataset.open || null; await staffView(); if (openEmp) { scrollTo(0, 0); (openEmp === "new" ? $("#en") : $("[data-close]")).focus(); } else $(`[data-open="${CSS.escape(was)}"]`)?.focus(); return; }
     if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
-    if (b.dataset.role && emp) { await save({ ...emp, role: b.dataset.role }); return staffView(); }
-    if ("rm" in b.dataset && emp && confirmTap(b, "Tap again to remove " + emp.name)) { await save({ ...emp, active: false }); return staffView(); }
-    if ("back" in b.dataset && emp) { await save({ ...emp, active: true }); return staffView(); }
+    const emp = all.find(x => x.id === b.closest("[data-id]")?.dataset.id); if (!emp) return;
+    const flip = (l = [], v) => l.includes(v) ? l.filter(x => x !== v) : [...l, v];
+    if (b.dataset.off) return put({ ...emp, off: flip(emp.off, +b.dataset.off) }, "Saved");
+    if (b.dataset.offdel) { if (confirmTap(b, "Tap again")) return put({ ...emp, offDates: flip(emp.offDates, b.dataset.offdel) }, "Saved"); return; }
+    if ("face" in b.dataset) { b.disabled = true;
+      try { await api("POST", `faces/${emp.id}/ask`, {}); say(`Now go to the POS tablet with ${emp.name}. The Attendance tab asks for the face. This works for 30 minutes.`); } catch (err) { say(err.message, true); }
+      b.disabled = false; return; }
+    if ("unface" in b.dataset) { if (confirmTap(b, "Tap again to delete")) { await api("DELETE", "faces/" + emp.id); staffView("Face deleted"); } return; }
+    if (b.dataset.in) { await api("PUT", "attendance/" + day, { day, names: flip(here, b.dataset.in) }); return staffView("Saved"); }
+    if (b.dataset.role) return put({ ...emp, role: b.dataset.role }, "Saved");
+    if ("rm" in b.dataset) { if (confirmTap(b, "Tap again to remove " + emp.name)) { openEmp = null; return put({ ...emp, active: false }); } return; }
+    if ("back" in b.dataset) return put({ ...emp, active: true });
   };
-  const saveOff = async e => { offOpen = true; try { await save(e); staffView(true); } catch (err) { $("#omsg").textContent = "Not saved. " + err.message; } };
-  $("#offf").onsubmit = ev => { ev.preventDefault(); const e = all.find(x => x.id === $("#ow").value); e.offDates = [...new Set([...(e.offDates || []), $("#od").value])]; saveOff(e); };
-  $("#adde").onsubmit = async ev => {
+  if ($("#offf")) $("#offf").onsubmit = ev => { ev.preventDefault(); put({ ...cur, offDates: [...new Set([...(cur.offDates || []), $("#od").value])] }, "Saved"); };
+  if ($("#adde")) $("#adde").onsubmit = async ev => {
     ev.preventDefault();
-    const role = $("#adde [aria-pressed=true]")?.dataset.role;
+    const role = $("#adde [aria-pressed=true]")?.dataset.role, name = $("#en").value.trim(), id = slug(name) + "-" + Date.now().toString(36);
     if (!role) { $("#aerr").textContent = "Please pick a role."; return; }
-    await save({ id: slug($("#en").value) + "-" + Date.now().toString(36), name: $("#en").value.trim(), role }); staffView();
+    try { await api("PUT", "employees/" + id, { id, name, role }); openEmp = id; await staffView(`${name} added`); } catch (err) { $("#aerr").textContent = "Not saved. " + err.message; }
   };
 }
 const ROLES = ["in", "out", "cashier", "misc"];
@@ -661,8 +671,8 @@ function totals(m) {
 const change = (now, then, what) => then > 0 ? `<small class="${now >= then ? "up" : "down"}">${now >= then ? "▲" : "▼"} ${Math.abs(Math.round((now / then - 1) * 100))}% vs ${what}</small>` : "";
 async function reportsView() {
   const [from, to] = span(rp.by, rp.at), now = bizDay(), isNow = to >= now;
-  $("#main").innerHTML = `<div class="seg four" role="group" aria-label="Show">${[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]].map(([k, l]) => `<button type="button" data-by="${k}" aria-pressed="${rp.by === k}">${l}</button>`).join("")}</div>
-    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div><div class="subtabs" role="group" aria-label="Section">${[["ov", "Overview"], ["staff", "Staff"], ["svc", "Services"], ["money", "Money"]].map(([k, l]) => `<button type="button" data-sub="${k}" aria-pressed="${rp.sub === k}">${l}</button>`).join("")}</div><div id="dash" data-sub="${rp.sub}"><p class="muted">Loading…</p></div>`;
+  $("#main").innerHTML = `<div class="rhead"><div class="seg four" role="group" aria-label="Show">${[["week", "Week"], ["month", "Month"], ["year", "Year"], ["all", "All time"]].map(([k, l]) => `<button type="button" data-by="${k}" aria-pressed="${rp.by === k}">${l}</button>`).join("")}</div>
+    <div class="monthnav">${rp.by === "all" ? "" : `<button class="btn ghost" data-m="-1" aria-label="Earlier" ${from <= START ? "disabled" : ""}>‹</button>`}<h2 aria-live="polite">${spanLabel(rp.by, [from, to])}</h2>${rp.by === "all" ? "" : `<button class="btn ghost" data-m="1" aria-label="Later" ${isNow ? "disabled" : ""}>›</button>`}</div></div><div class="subtabs" role="group" aria-label="Section">${[["ov", "Overview"], ["staff", "Staff"], ["svc", "Services"], ["money", "Money"]].map(([k, l]) => `<button type="button" data-sub="${k}" aria-pressed="${rp.sub === k}">${l}</button>`).join("")}</div><div id="dash" data-sub="${rp.sub}"><p class="muted">Loading…</p></div>`;
   $("#main").onclick = e => {
     const by = e.target.closest("[data-by]"), mv = e.target.closest("[data-m]");
     const sb = e.target.closest("[data-sub]");
@@ -721,14 +731,13 @@ async function reportsView() {
       ${app ? `<div class="kpi"><span>Therapists' pay</span><b class="n">${peso(staff)}</b></div>` : ""}
       <div class="kpi"><span>Profit${gaps ? "*" : ""}</span><b class="n ${left < 0 ? "neg" : ""}">${peso(left)}</b></div>` : ""}
     </div>
-    <div class="card" data-sec="ov"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
-    ${years}
-    <div class="split" data-sec="ov">
+    <div class="ov3" data-sec="ov"><div class="card"><h2>Sales by ${rp.by === "week" || rp.by === "month" ? "day" : "month"}</h2>${chart(bars)}</div>
       ${rp.by === "week" ? "" : `<div class="card"><h2>Best days of the week</h2><p class="muted">Average sales on an open day</p><ul class="meters">${WEEKDAYS.map((n, i) => meter(n, wkAvg[i], wkMax, wkAvg[i] ? peso(wkAvg[i]) : "–", wkAvg[i] === wkMax && wkMax > 0)).join("")}</ul></div>`}
       ${hrMax ? `<div class="card"><h2>Busiest hours</h2><p class="muted">Customers by the hour they paid</p><ul class="meters">${Object.keys(hrs).map(Number).sort((a, b) => ((a + 18) % 24) - ((b + 18) % 24)).map(h => meter(hour(h), hrs[h], hrMax, hrs[h], hrs[h] === hrMax)).join("")}</ul></div>` : ""}
     </div>
+    ${years}
     ${app ? `<div class="card scroll" data-sec="staff"><h2>Therapists</h2>${table(["Therapist", "Clients", "Sales", "Commission", "Allowance", "Penalties", "Pay"], d.pay.map(p => [`${p.name} (${p.role === "out" ? "stay-out" : "stay-in"})`, p.clients, peso(p.sales), peso(p.commission), peso(p.allowance), p.penalties ? "−" + peso(p.penalties) : "–", peso(p.total)]))}</div>
-    <div class="split">
+    <div class="split tri">
       <div class="card scroll" data-sec="svc"><h2>By service</h2>${table(["Service", "Count", "Sales"], group("service").map(([k, r]) => [k, r.n, peso(r.v)]))}</div>
       <div class="card scroll" data-sec="money"><h2>Expenses</h2>${table(["Category", "Amount"], cats.map(([k, v]) => [k, peso(v)]))}</div>
       <div class="card scroll" data-sec="money"><h2>By payment</h2>${table(["Payment", "Count", "Amount"], group("pay").map(([k, r]) => [PAY[k] || k, r.n, peso(r.v)]))}</div>
@@ -736,7 +745,7 @@ async function reportsView() {
       <div class="card scroll" data-sec="svc"><h2>In house or outbound</h2>${table(["Where", "Count", "Amount"], group("where").map(([k, r]) => [WHERE[k] || k, r.n, peso(r.v)]))}</div>
     </div>` : `<p class="muted" data-sec="staff svc">Services, payments, expenses and therapists' pay show from when the app started.</p>`}
     ${rp.by === "week" || rp.by === "month" ? `<div class="card scroll" data-sec="money"><h2>Day by day</h2>${table(["Day", "Clients", "Sales", "Expenses"], Object.values(days).sort((a, b) => a.day < b.day ? -1 : 1).map(x => [x.day.slice(5), x.known ? x.clients : "–", peso(x.sales), peso(x.exp)]))}</div>` : ""}
-    <p class="muted" style="font-size:.9rem">Profit is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Profit." : ""} Voided sales are left out.</p>`;
+    <p class="muted fine">Profit is sales minus expenses and therapists' pay. In the old Google Sheet (to July 2026), expenses already include staff pay and rent.${gaps ? " *Days with no expense record are left out of Profit." : ""} Voided sales are left out.</p>`;
 }
 // Bar chart. Hover (or tap on a phone) shows that bar's details in a box; each bar's hit area is its full column.
 function chart(items) {
@@ -789,13 +798,13 @@ async function reservationsView() {
     <section class="card"><h2>${sel === today ? "Today, " : ""}${longDate(sel)}</h2>
       ${day.length ? `<ul class="list slots">${day.map(r => `<li${r.cancelled ? ' class="cx"' : ""}><span class="tm n">${hhmm(r.time)}</span><div class="grow"><b>${esc(r.customer)}</b>${r.people > 1 ? ` <span class="tag">${r.people} people</span>` : ""}<br><span class="muted">${esc(r.serviceName)} · ${hhmm(r.time)} to ${clock(Date.parse(`2000-01-01T${r.time}:00+08:00`) + r.mins * 6e4)} · ${r.who ? esc(r.who) : "any therapist"}${r.phone ? " · " + esc(r.phone) : ""}</span>${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ""}${r.cancelled ? `<br><b class="cxr">Cancelled${r.cancelled.reason ? ": " + esc(r.cancelled.reason) : ""}</b>` : ""}</div>${owner && !r.cancelled ? `<button class="btn danger small" data-cx="${esc(r.id)}">Cancel</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No bookings this day.</p>`}</section>
     ${owner ? `<form class="card" id="rf"><h2>Add a booking on ${fmt(sel, { month: "long", day: "numeric" })}</h2>
-      <label for="rc">Reservation under</label><input id="rc" required maxlength="60" autocomplete="off">
-      <label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off">
-      <div class="row2"><div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
-        <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div></div>
-      <label for="rs">Service</label><select id="rs" required>${svcs.filter(s => s.active !== false).sort((a, b) => a.price - b.price).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${peso(s.price)}</option>`).join("")}</select>
+      <div class="rfg"><div><label for="rc">Reservation under</label><input id="rc" required maxlength="60" autocomplete="off"></div>
+      <div><label for="rp">Phone (if any)</label><input id="rp" type="tel" maxlength="30" autocomplete="off"></div>
+      <div><label for="rt">Time</label><select id="rt" required>${SLOTS.map(t => `<option value="${t}"${t === "15:00" ? " selected" : ""}>${hhmm(t)}</option>`).join("")}</select></div>
+        <div><label for="rn">People</label><select id="rn">${[1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join("")}</select></div>
+      <div class="w2"><label for="rs">Service</label><select id="rs" required>${svcs.filter(s => s.active !== false).sort((a, b) => a.price - b.price).map(s => `<option value="${esc(s.id)}">${esc(s.name)} · ${peso(s.price)}</option>`).join("")}</select></div>
       <div id="rws"></div>
-      <label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204, prefers strong pressure" autocomplete="off">
+      <div class="w2"><label for="rnote">Note</label><input id="rnote" maxlength="200" placeholder="e.g. hotel room 1204" autocomplete="off"></div></div>
       <p class="msg err" id="rerr" role="alert"></p><button class="btn huge">Save booking</button></form>` : ""}</div>`;
   $("#main").onclick = async e => {
     if (e.target.id === "gotit") { localStorage.bookingsSeen = fresh[0].created; return reservationsView(); }
@@ -827,24 +836,24 @@ async function settingsView() {
   const therapists = employees.filter(e => e.active !== false && (e.role === "in" || e.role === "out"));
   services.sort((a, b) => (a.group || "").localeCompare(b.group || "") || a.price - b.price);
   const recentPen = penalties.filter(p => p.day >= bizDay(31)).sort((a, b) => a.day < b.day ? 1 : -1);
-  $("#main").innerHTML = `
+  $("#main").innerHTML = `<h2 class="ask">Settings</h2><div class="set2"><div class="col">
     <div class="card"><h2>Cashier password</h2><p class="muted">The cashier signs in on the shop phone with this. Changing it signs out every cashier phone.</p>
       <form class="row" id="cpw"><div><label for="np">New cashier password</label><input id="np" minlength="8" required autocomplete="off"></div><button class="btn">Save</button></form><p class="msg" id="cpwmsg" role="status"></p></div>
-    <div class="card"><h2>Penalties</h2><p class="muted">Taken off the therapist's pay for absence or another violation. Add or remove therapists on the Employees page.</p>
+    <div class="card"><h2>Penalties</h2><p class="muted">Taken off the therapist's pay for absence or another violation. </p>
       <form class="row" id="addpen"><div><label for="pt">Therapist</label><select id="pt">${therapists.map(t => `<option>${esc(t.name)}</option>`).join("")}</select></div>
         <div><label for="pd">Date</label><input id="pd" type="date" value="${bizDay()}" required></div><div><label for="pa">Amount</label><input id="pa" type="number" min="1" value="150" required></div>
         <div><label for="pr">Reason</label><select id="pr"><option>Absent</option><option>Violation</option></select></div><button class="btn">Add</button></form>
       ${recentPen.length ? `<ul class="list">${recentPen.map(p => `<li><div class="grow"><b>${esc(p.therapist)}</b><br><span class="muted">${p.day} · ${esc(p.reason)}</span></div><span class="n">${peso(p.amount)}</span><button class="btn danger small" data-pen="${p.id}">Remove</button></li>`).join("")}</ul>` : ""}</div>
+    <div class="card"><h2>Gift certificates</h2><p class="muted n">${gifts.filter(g => g.status === "active").length} active · ${gifts.filter(g => g.status === "used").length} used</p>
+      <form class="row" id="addgc"><div><label for="gt">Type</label><select id="gt"><option value="C|Classic|400">Classic ₱400</option><option value="P|Premium|800">Premium ₱800</option><option value="L|Luxury|1000">Luxury ₱1,000</option></select></div><div><label for="gf">From no.</label><input id="gf" type="number" min="1" required></div><div><label for="gto">To no.</label><input id="gto" type="number" min="1" required></div><button class="btn">Add codes</button></form>
+      <details style="margin-top:10px"><summary>See all codes</summary><div class="scroll">${table(["Code", "Type", "Status", "Used on"], gifts.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true })).map(g => [g.id, g.type, g.status, g.usedOn || ""]))}</div></details></div>
+    <p><a class="btn ghost" href="/api/backup">Download a backup</a></p></div>
     <div class="card"><h2>Services and prices</h2><p class="muted">Minutes is how long a service takes. The POS uses it to show when a therapist is free again. Extra 30 min is the price of each 30 minutes more on that massage, up to 2½ hours (0 means only the normal length).</p>
       ${services.length ? "" : `<button class="btn ghost" id="menu">Load the menu from the website</button>`}
       <div class="scroll"><table><thead><tr><th>Service</th><th class="r">Price</th><th class="r">Minutes</th><th class="r">Extra 30 min</th><th>On sale</th></tr></thead><tbody>
       ${services.map(s => `<tr data-svc="${esc(s.id)}"><td>${esc(s.name)}<br><span class="muted" style="font-size:.85rem">${esc(s.group || "")}</span></td><td class="r"><input aria-label="Price of ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${s.price}" data-f="price" style="width:96px"></td><td class="r"><input aria-label="Minutes for ${esc(s.name)}" type="number" inputmode="numeric" min="15" step="15" value="${minsOf(s)}" data-f="mins" style="width:84px"></td><td class="r"><input aria-label="Price of 30 more minutes on ${esc(s.name)}" type="number" inputmode="numeric" min="0" value="${ext30Of(s)}" data-f="ext30" style="width:84px"></td><td><input aria-label="${esc(s.name)} on sale" type="checkbox" data-f="active" ${s.active !== false ? "checked" : ""} class="box"></td></tr>`).join("")}
       </tbody></table></div>
-      <form class="row" id="addsvc" style="margin-top:12px"><div><label for="sn">New service</label><input id="sn" required maxlength="80"></div><div><label for="sp">Price</label><input id="sp" type="number" min="0" required></div><div><label for="sg">Group</label><input id="sg" maxlength="40" placeholder="One hour"></div><button class="btn">Add</button></form></div>
-    <div class="card"><h2>Gift certificates</h2><p class="muted n">${gifts.filter(g => g.status === "active").length} active · ${gifts.filter(g => g.status === "used").length} used</p>
-      <form class="row" id="addgc"><div><label for="gt">Type</label><select id="gt"><option value="C|Classic|400">Classic ₱400</option><option value="P|Premium|800">Premium ₱800</option><option value="L|Luxury|1000">Luxury ₱1,000</option></select></div><div><label for="gf">From no.</label><input id="gf" type="number" min="1" required></div><div><label for="gto">To no.</label><input id="gto" type="number" min="1" required></div><button class="btn">Add codes</button></form>
-      <details style="margin-top:10px"><summary>See all codes</summary><div class="scroll">${table(["Code", "Type", "Status", "Used on"], gifts.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true })).map(g => [g.id, g.type, g.status, g.usedOn || ""]))}</div></details></div>
-    <p><a class="btn ghost" href="/api/backup">Download a backup</a></p>`;
+      <form class="row" id="addsvc" style="margin-top:12px"><div><label for="sn">New service</label><input id="sn" required maxlength="80"></div><div><label for="sp">Price</label><input id="sp" type="number" min="0" required></div><div><label for="sg">Group</label><input id="sg" maxlength="40" placeholder="One hour"></div><button class="btn">Add</button></form></div></div>`;
 
   const m = $("#main");
   m.onchange = async e => {

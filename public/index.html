@@ -105,13 +105,6 @@ body.big input,body.big select{min-height:56px;font-size:1.1rem}
 body.big .btn{min-height:56px;font-size:1.05rem}
 body.big .btn.small{min-height:48px;font-size:.95rem}
 body.big .muted{color:#4a5470}
-.hello{font:500 1.3rem/1.3 Poppins,sans-serif;margin:4px 0 14px}
-.big-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
-.big-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.big-card span{display:block;font:500 .75em Poppins,sans-serif;text-transform:uppercase;letter-spacing:.1em;color:var(--teal)}
-.big-card.out span{color:#8a6a45}
-.big-card b{display:block;font:500 clamp(1.7rem,7vw,2.4rem)/1.2 Poppins,sans-serif;margin:4px 0}
-.big-card small{font-size:1rem;color:var(--muted)}
 .btn.huge{width:100%;min-height:72px;font-size:1.35rem;margin:0 0 16px}
 .sums{margin:0}
 .sums div{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
@@ -149,10 +142,6 @@ body.big .money input,.money input{border:0;font:500 2.2rem Poppins,sans-serif;m
 .roles button small{color:var(--muted);font-size:.85rem}
 .roles button[aria-pressed=true]{border-color:var(--teal);background:var(--teal);color:#fff}
 .roles button[aria-pressed=true] small{color:rgba(255,255,255,.85)}
-.emp-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.emp-head b{font:500 1.25rem Poppins,sans-serif}
-.badge{padding:4px 10px;border-radius:4px;font-size:.8rem;font-weight:600;background:var(--teal-soft);color:var(--teal);white-space:nowrap}
-.badge.cashier{background:#f4ebe0;color:#7a5a32}.badge.misc{background:#eceef3;color:var(--ink)}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--teal)}
 .opt{text-transform:none;letter-spacing:0;font-weight:400}
 .oops{position:fixed;inset:auto 12px 12px;z-index:30;background:var(--ink);color:#fff;border-radius:var(--r);padding:14px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;max-width:640px;margin:0 auto}
@@ -162,7 +151,6 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 nav.tabs svg.i{display:none}
 body.big nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:4px}
 body.big nav.tabs svg.i{display:block;width:28px;height:28px}
-.hello small{display:block;font:400 .85rem "Open Sans",sans-serif;margin-top:2px}
 .seg.four{grid-template-columns:repeat(4,1fr)}
 .seg.four button{font-size:1rem;padding:0 4px}
 .kpi small{display:block;font-size:.8rem;font-weight:600;margin-top:2px}
@@ -289,12 +277,6 @@ body.pos main{max-width:none;padding:0;margin:0;width:100%}
 @media(max-width:520px){.ctabs{order:5;width:100%}.top{flex-wrap:wrap}}
 /* Owner Today: four cards on a wide screen, the sales list as a table that stacks on a phone */
 body.big main.wide{max-width:1240px}
-.top4{display:grid;gap:12px;margin-bottom:14px;align-items:start}
-.top4 .card{margin:0}
-@media(min-width:640px){.top4{grid-template-columns:1fr 1fr}}
-@media(min-width:1100px){.top4{grid-template-columns:1fr 1fr 1fr 1.35fr}}
-.big-card.pl span,.big-card.pl b{color:var(--good)}.big-card.pl.loss span,.big-card.pl.loss b{color:var(--bad)}
-.calc{margin-top:10px;font-size:.8em;color:var(--muted)}.calc div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}.calc em{font-style:normal}
 .now .list li{padding:9px 0}.now .muted{font-size:.85em}
 .st{font-size:.75em;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap;background:#e3f3ea;color:var(--good)}.st.w{background:#f6ead9;color:#8a5a1f}.st.r{background:#fde8e6;color:var(--bad)}
 .slhead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:6px}.slhead h2{margin:0}.slhead .seg{margin:0;min-width:min(100%,420px)}.slhead .seg button{min-height:48px;font-size:.9rem}
@@ -310,15 +292,10 @@ body.big main.wide{max-width:1240px}
 .subtabs button{border:0;background:none;padding:12px 16px;font-weight:600;color:var(--muted);cursor:pointer;min-height:48px;font-size:1rem;white-space:nowrap}
 .subtabs button[aria-pressed=true]{color:var(--teal);box-shadow:inset 0 -3px 0 var(--teal)}
 #dash:not([data-sub=ov]) [data-sec~=ov],#dash:not([data-sub=staff]) [data-sec~=staff],#dash:not([data-sub=svc]) [data-sec~=svc],#dash:not([data-sub=money]) [data-sec~=money]{display:none}
-.payc .sums{margin:8px 0}.payc details{margin:6px 0 12px}.payc summary{cursor:pointer;color:var(--teal);font-weight:600;min-height:44px;display:flex;align-items:center}
-.payc.paid{background:#f3faf6;border-color:#bfe0cc}
-.total-card{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.total-card .n{font:500 1.6rem Poppins,sans-serif;margin-left:10px}
 .chk{display:flex;gap:10px;flex-wrap:wrap}
 .chk button{min-height:56px;padding:10px 18px;border:1.5px dashed var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:1rem;color:var(--muted);cursor:pointer}
 .chk button[aria-pressed=true]{border:1.5px solid var(--teal);background:var(--teal);color:#fff}
 /* Today, revised */
-.three{display:grid;gap:12px;margin-bottom:14px}@media(min-width:640px){.three{grid-template-columns:repeat(3,1fr)}}
-.two{display:grid;gap:12px;margin-bottom:14px;align-items:start}.two .card{margin:0}@media(min-width:760px){.two{grid-template-columns:1fr 1fr}}
 .look{border:2px solid #f0c8c4;background:#fff8f7}.look h2{color:var(--bad)}
 .drawer .dr{font:500 clamp(1.7rem,7vw,2.4rem)/1.2 Poppins,sans-serif;margin:0 0 4px}.drawer p{margin:0 0 4px}
 .sl2 .sale{border-top:1px solid var(--line)}.sl2 .sale summary{display:grid;grid-template-columns:5.5em 1fr auto;gap:10px;align-items:center;padding:12px 4px;color:var(--ink);font-weight:400;list-style:none}
@@ -367,6 +344,129 @@ body.big main.wide{max-width:1240px}
 @media(max-width:899px){.attscan{grid-template-columns:1fr}.attscan .attl>h2{min-height:0}.attg .panel{padding-bottom:16px}.attl{min-height:0}}
 @media(max-width:640px){.times thead{display:none}.times tr{display:grid;grid-template-columns:auto auto 1fr;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.times td{border:0;padding:0}.times td:first-child{grid-column:1/3;grid-row:1}.times td:last-child{grid-column:3;grid-row:1}.times td:nth-child(3):not(:empty)::before{content:"to "}}
 @media(max-width:560px){.ask1{flex-wrap:wrap}.ask1 .grow{flex-basis:100%}}
+/* ---------- Owner layout ----------
+   Made for the owners' iPhone and Galaxy Tab A11 first: tabs at the bottom on a phone, at the side on a tablet or laptop.
+   The day's money reads as one sum. Section titles are sentence case and big enough for a reader in her 90s. */
+.own .muted{color:#4a5470}
+.own main{max-width:none;padding:14px 14px 110px}
+.own .top{padding:max(8px,env(safe-area-inset-top)) 14px 8px;border-bottom-width:3px}
+.own .top img{height:32px}
+.own .card{padding:14px 16px;margin-bottom:12px}
+.own .card h2{font:500 1.1rem/1.3 Poppins,sans-serif;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 8px}
+.own .card h2::after{display:none}
+.own .card h2 small{display:block;font:400 .95rem "Open Sans",sans-serif;color:#4a5470}
+.own .card h3{font:600 1.05rem "Open Sans",sans-serif;margin:18px 0 6px}
+.own .look h2{color:var(--bad)}
+body.own .btn{min-height:50px}body.own .btn.small{min-height:46px;font-size:1rem}.own .card p.muted,.own .list .muted{font-size:1.05rem}.own .sums dt{font-size:1.05rem}.own .list .tag{font-size:.85rem}
+.own .btn:hover:not(:disabled){filter:brightness(.94)}.own .btn.ghost:hover:not(:disabled),.own .btn.danger:hover:not(:disabled){filter:none;background:#f1f4f5}
+.own .list li{padding:9px 0}.own .col{display:grid;gap:12px;align-content:start;min-width:0}.own .col .card{margin:0}
+.own .fine,.own .rsum{font-size:.9rem;margin:10px 0 0}
+.own .st{font-size:.85rem}.st.navy{background:#eceef3;color:var(--ink)}
+.phead2{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:12px}
+.phead2 .ask,.own h2.ask{margin:0;font-size:1.45rem;line-height:1.25}.own main>h2.ask{margin-bottom:12px}.phead2 .ask small{display:block;font:400 .95rem/1.4 "Open Sans",sans-serif}
+.own .ask svg.i{vertical-align:-.2em}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.phead2 .seg{margin:0;flex:0 1 340px}.own .seg button{min-height:50px;font-size:1rem}
+/* the sum */
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
+.sum>div{background:#fff;padding:10px 14px;min-width:0}.sum>i{display:none}
+.sum span{display:block;font-weight:600;font-size:1rem}.sum b{display:block;font:500 clamp(1.5rem,6.6vw,2.1rem)/1.2 Poppins,sans-serif}.sum small{display:block;font-size:.85rem;color:#4a5470}
+.sum .res{background:var(--good);color:#fff}.sum.loss .res{background:var(--bad)}.sum .res small{color:#fff}
+.sum.pays3{grid-template-columns:1fr 1fr}.sum.pays3 .res{grid-column:1/-1;background:var(--teal)}
+.day3{display:grid;gap:12px;align-items:start}.day3 .card{margin:0}.day3 #record{order:3}
+.away{margin:8px 0 0;font-size:1rem}.now .list br+.muted,.own .now .muted{font-size:1rem}
+.drawer .sums div{padding:6px 0}.drawer .sums{margin-top:8px}.drawer .sums dd{font-size:1.1rem}
+.bktoday .tm{min-width:5.4em;font:500 1rem Poppins,sans-serif;color:var(--teal)}
+.own .sl2 .sale summary{grid-template-columns:1fr auto;gap:0 10px;padding:8px 0;font-size:1.05rem;min-height:52px}
+.own .sl2 .t,.own .sl2 .how,.own .sl2 .by,.own .sl2 .cu{font-size:1rem;color:#4a5470}
+.own .sl2 .what{grid-area:1/1}.own .sl2 .amt{grid-area:1/2}.own .sl2 .by{grid-area:2/1}.own .sl2 .how{grid-area:2/2;text-align:right}.own .sl2 .t{grid-area:3/2;text-align:right}.own .sl2 .cu{grid-area:3/1}
+.own .sl2 .sale.void .what b,.own .sl2 .sale.void .amt{text-decoration:line-through}.own .sl2 .more{padding:0 0 12px;font-size:1rem}
+body.own .daynav .btn{min-width:50px}body.own .daynav input{min-height:50px;font-size:1rem;width:auto}
+.own #recall{margin-top:8px}.own .ask1:has(.abtns>:only-child) .grow{flex-basis:0}
+@media(max-width:1249px){.short .sale:nth-of-type(n+6){display:none}}@media(min-width:1250px){.own #recall{display:none}.look .list{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}.look .list li:nth-child(2){border-top:0}}
+/* expenses */
+.exp2{display:grid;gap:14px;align-items:start}.exp2>*{min-width:0}.own .exp2 .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.own .exp2 .tile{min-height:98px;padding:8px 4px;display:flex}.own .exp2 .tile b{font:600 1rem/1.2 "Open Sans",sans-serif;overflow-wrap:anywhere}.own .exp2 .tile small{font-size:.85rem}.own .exp2 .tile svg.i{width:2rem;height:2rem;margin:0}
+.slim{max-width:640px}.own .btn.huge{margin:0}
+/* tables that turn into cards on a phone */
+.own table{font-size:1.05rem}.own td:first-child b{font-size:1.15rem}.own table td small{display:block;color:#4a5470;font-size:.9rem;font-weight:400}.own th{font-size:.95rem}
+.payt tr[data-name]{border-top:1px solid var(--line)}.payt td,.payt th{border:0}.payt .pay b{font:500 1.35rem Poppins,sans-serif}.payt tr.paid{background:#f3faf6}.payt .neg{color:var(--bad)!important}
+@media(min-width:981px){.own .payt .ph{display:none}}@media(min-width:701px) and (max-width:980px){.payt [data-l]:not(.pay),.payt th:nth-child(n+2):nth-child(-n+5){display:none}}.own .payt .ph{font-size:1rem}.own .act{white-space:nowrap}.own .act .btn{margin-left:6px}.own .act .st{margin-left:6px}
+.times tr.on{background:var(--teal-soft)}
+.emp2{display:grid;gap:12px;align-items:start}.emp2 .card{margin:0}
+.own .side .roles{margin:6px 0 12px;gap:8px}.own .side .roles button{min-height:62px;padding:8px 10px}
+.own .side .offd{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.own .side .offd button{min-width:0;padding:4px 0}
+.offs dt{white-space:nowrap}.own .offs dd{font:600 1.05rem "Open Sans",sans-serif;text-align:right}
+.own .side [data-in][aria-pressed=true]{background:var(--teal-soft)}
+/* bookings, reports, settings */
+.own .rsv{gap:12px}.own .cal .monthnav{margin-bottom:8px}.own .dc{aspect-ratio:auto;height:50px}.own .slots .tm{min-width:5.4em}
+.rfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px;margin-bottom:14px}.rfg>div{min-width:0}
+.rhead{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}.rhead .seg{flex:1 1 340px;max-width:560px;margin:0}.rhead .monthnav{flex:1 1 260px;max-width:420px;margin:0}.own .monthnav h2{font-size:1.15rem}
+.own .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.own .kpi{padding:10px 14px}.own .kpi span{font-size:.95rem;color:#4a5470}.own .kpi small{font-size:.9rem}
+.ov3{display:grid;gap:12px;align-items:start;margin-bottom:12px}.ov3 .card{margin:0;min-width:0}.own .meter{padding:4px 0;font-size:1.05rem}@media(max-width:600px){.own svg.chart text{font-size:27px}}.own svg.chart{max-height:330px}
+.set2{display:grid;gap:12px;align-items:start}.set2>*{min-width:0}
+/* phone: the tabs sit at the bottom, by the thumb */
+@media(max-width:899px){
+  body.own nav.tabs{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:6;padding:4px 2px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line);border-bottom:0;box-shadow:0 -4px 16px rgba(48,62,97,.08)}
+  body.own nav.tabs button{min-height:58px;font-size:clamp(.72rem,3.1vw,1rem);padding:4px 0;gap:2px}
+  body.own nav.tabs button[aria-current=page]{box-shadow:inset 0 3px 0 var(--teal)}
+  body.own nav.tabs [data-tab=reports],body.own nav.tabs [data-tab=settings]{display:none}
+  .own .oops{bottom:84px}
+  .emp2.has .tl{display:none}
+  .own .top{position:static;padding-bottom:6px}.own .top img{height:28px}.own .top .link{min-height:36px}
+}
+@media(max-width:700px){
+  .payt,.payt tbody,.times,.times tbody{display:block}.payt thead,.times thead{display:none}
+  .payt tr[data-name]{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px;padding:12px 0}.payt tr[data-name]:first-child{border:0}
+  .payt td{padding:0;text-align:left}.payt td:first-child{grid-column:1/3}.payt td.pay{grid-area:1/3;text-align:right}.payt td.pay b{font-size:1.45rem}
+  .payt td[data-l]:not(.pay){display:none}.payt td.act{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.payt td.act .btn{flex:1;margin:0}
+  .payt tr.slip:not([hidden]),.payt tr.slip>td{display:block}
+  .own .times tr{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:10px 0;align-items:center}.own .times td:nth-child(n){grid-column:auto;grid-row:auto}.own .times td:first-child{grid-area:1/1}.own .times td.tm{grid-area:2/1}.own .times td.hw{grid-area:2/2;text-align:right;margin-top:4px}.own .times td.act{grid-area:1/2}
+  .own .side .roles{grid-template-columns:1fr 1fr}.rfg .w2,.rfg #rws{grid-column:1/-1}.phead2 #gopay,.phead2 #addexp{display:none}
+  .own .times .dof,.own .times .fc{display:none}.own .times td:nth-child(3):not(:empty)::before{content:none}.own .times .tm small{display:inline;font-size:1.05rem}
+  .own .act .btn{padding-inline:12px}
+}
+@media(min-width:701px){.payt .slip td{padding:0 0 12px 24px}}
+@media(min-width:600px){.sum:not(.pays3){grid-template-columns:1fr 1fr}.sum.pays3{grid-template-columns:1fr 1fr 1fr}.sum.pays3 .res{grid-column:auto}.day3{grid-template-columns:1fr 1fr}.day3 #record{grid-column:1/-1}.own .exp2 .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .own .sl2 .sale summary{grid-template-columns:5.2em 1.5fr .9fr 1fr 4.2em 5em;gap:10px}.own .sl2 .sale summary>*{grid-area:auto}.own .sl2 :is(.how,.t){text-align:left}}
+/* tablet on its side, and laptop: the tabs move to the left, so the whole height is for the page */
+@media(min-width:900px){
+  .own{--side:176px}
+  .own .top{position:fixed;inset:0 auto 0 0;width:var(--side);display:block;padding:18px 14px;border:0;border-right:4px solid var(--twine)}
+  .own .top img{height:44px}.own .top .who{position:absolute;left:14px;bottom:8px;opacity:1}
+  body.own nav.tabs{position:fixed;top:76px;bottom:56px;left:0;width:calc(var(--side) - 4px);display:flex;flex-direction:column;gap:2px;padding:6px 8px;background:none;border:0;z-index:6;overflow:hidden auto}
+  body.own nav.tabs button{flex-direction:row;justify-content:flex-start;gap:10px;min-height:52px;padding:6px 10px;border-radius:8px;color:#fff;font-size:1.05rem;flex:none}
+  body.own nav.tabs button:hover{background:rgba(255,255,255,.12)}
+  body.own nav.tabs button[aria-current=page]{background:#fff;color:var(--teal);box-shadow:none}
+  body.own nav.tabs svg.i{width:24px;height:24px}
+  body.own nav.tabs [data-tab=more]{display:none}
+  .own main{margin:0 0 0 var(--side);padding:16px 18px 32px}
+  .own .oops{left:calc(var(--side) + 12px)}
+  .sum:not(.pays3){grid-template-columns:1fr auto 1fr auto 1fr auto 1.1fr;gap:0;background:#fff}.sum:not(.pays3)>i{display:grid;place-items:center;font:500 1.6rem Poppins,sans-serif;color:#8a6a45;font-style:normal;padding:0 2px}
+  .sum b{font-size:clamp(1.5rem,2.7vw,2.2rem)}.sum small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .exp2{grid-template-columns:1.45fr 1fr}.own .kpis{grid-template-columns:repeat(auto-fit,minmax(98px,1fr))}.own .kpi{padding:10px}
+  .emp2.has{grid-template-columns:minmax(0,1fr) 380px}.emp2.has .hw,.emp2.has .dof,.emp2.has .fc,.emp2.has th:nth-child(n+3):nth-child(-n+5){display:none}
+  .emp2.has .side{position:sticky;top:12px}
+  .own .rsv{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+  .own .rsv #rf{grid-column:1/-1}
+}
+@media(min-width:900px) and (max-height:620px){body.own nav.tabs{top:64px;bottom:50px}body.own nav.tabs button{min-height:0;flex:1 1 44px;max-height:60px}.own .top{padding-top:12px}}
+@media(min-width:900px) and (max-width:1249px){.emp2.has .act [data-fix]{display:none}.emp2.has .tm{white-space:nowrap}}
+@media(min-width:900px) and (max-width:999px){.exp2{grid-template-columns:1fr 1fr}.own .exp2 .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1250px){
+  .own{--side:220px}.own .top{padding:22px 20px}.own .top .who{left:20px;bottom:14px}.own .top img{height:50px}body.own nav.tabs{top:92px;padding:6px 12px}
+  .own main{padding:22px 26px 32px;max-width:1900px}
+  .day3{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}.day3 #record{grid-area:1/1/3/2;order:0}
+  .own .exp2 .tile{min-height:140px}
+  .ov3{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}.ov3>:first-child{grid-row:1/3}
+  .set2{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+  .emp2{grid-template-columns:minmax(0,1fr) 340px}.emp2.has{grid-template-columns:minmax(0,1fr) 420px}
+}
+@media(min-width:1600px){
+  .day3{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr) minmax(0,.85fr)}.day3 #record{grid-area:auto}
+  .own .rsv{grid-template-columns:minmax(0,1.2fr) minmax(0,1.1fr) 420px}.own .rsv #rf{grid-column:auto}.rfg{grid-template-columns:1fr 1fr}.rfg>:is(:nth-child(1),:nth-child(2),.w2,#rws){grid-column:1/-1}.own .dc{height:70px}
+  .ov3{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,.9fr)}.ov3>:first-child{grid-row:auto}.split.tri{grid-template-columns:repeat(3,1fr)}
+  .emp2.has .hw,.emp2.has .dof,.emp2.has .fc{display:table-cell}.emp2.has th:nth-child(n+3):nth-child(-n+5){display:table-cell}
+}
 </style>
 </head>
 <body>
