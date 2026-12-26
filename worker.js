@@ -2,14 +2,19 @@
 // Login is a password, checked here (no email needed):
 //   owner   - password is the OWNER_PASSWORD secret in Cloudflare. Everything: dashboard, money, pay, expenses, settings.
 //   cashier - password is set by the owner under Settings. Only the POS: record a sale, see and void today's sales.
+//             Also attendance: scans and asks for a time, but never sets or approves one.
 //             Never commissions, expenses, pay, history or other days.
 // A login gives an HttpOnly cookie that lasts 60 days, so the shop phone and the owner's device stay signed in.
 // Changing the cashier password signs out every cashier device.
+
+import { who, alike, unit, RULES } from "./public/match.js";
 
 // attendance: one doc per day, { day, names } = who came in. payouts: one per therapist per week, saved when Lola pays them.
 const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties", "attendance", "payouts"]);
 // Employee roles. Only therapists (stay-in, stay-out) show in the POS and earn commission.
 export const ROLES = ["in", "out", "cashier", "misc"];
+// Attendance is for therapists and receptionists (Marco, 2026-12-23)
+const clocksIn = e => !!e && e.active !== false && ["in", "out", "cashier"].includes(e.role);
 const isTherapist = e => e && e.active !== false && (e.role === "in" || e.role === "out");
 const WHERES = ["shop", "outbound"]; // outbound = home or hotel service
 const PAYS = ["cash", "gcash", "card", "gift"];
@@ -39,6 +44,10 @@ const str = (v, max) => typeof v === "string" ? v.trim().slice(0, max) : "";
 const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 // The shop is open noon to 2 AM, so a business day runs 6 AM to 6 AM Manila time (UTC+8, minus 6 hours = UTC+2)
 export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toISOString().slice(0, 10);
+// The spa closes at 2 AM Manila. Time Out is locked until then, and Time In is locked after it (Marco, 2026-12-23).
+export const closesAt = day => Date.parse(day + "T18:00:00Z");
+// "HH:MM" on a business day: before 6 AM is still that day's night. Null when it is not a time.
+const timeOn = (day, t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? new Date(Date.parse(`${day}T${t}:00+08:00`) + (t < "06:00" ? 864e5 : 0)).toISOString() : null;
 // How long a service takes, for "Busy until" on the POS. The owner can set minutes per service in Settings.
 // Longer massages (Marco, 2026-12-20): each extra 30 minutes follows the service's own rate: price per 30 minutes of its normal
 // length (Swedish 500/hr -> 250, aromatherapy 550/hr -> 275), and specialties 35% of their 1.5-hour price (1000 -> 350).
@@ -50,13 +59,15 @@ export const minsOf = s => +s.mins || (/one hour/i.test(s.group || "") ? 60 : /w
 export const commission = (price, role, where) => Math.round(price * (where === "outbound" ? RATE.outbound : RATE[role] ?? RATE.in));
 
 // Therapist pay for a set of sales: commission, plus the allowance for each day a stay-out therapist was in, minus penalties.
-// A day counts as in when the therapist had a customer or was marked in on "Who's in today".
-export function pay(sales, penalties, employees, attendance = []) {
+// A day counts as in when the therapist had a customer, was marked in by the owner, or has both a Time In and a Time Out
+// (Marco, 2026-12-26: a correct Time In and Time Out earns the allowance even with no customer).
+export function pay(sales, penalties, employees, attendance = [], clock = []) {
   const out = {};
   const row = name => out[name] ||= { name, clients: 0, sales: 0, commission: 0, days: new Set(), penalties: 0 };
   for (const s of sales) if (!s.void) { const r = row(s.therapist); r.clients++; r.sales += s.price; r.commission += s.commission || 0; r.days.add(s.day); }
   for (const p of penalties) row(p.therapist).penalties += +p.amount || 0;
   for (const a of attendance) for (const n of a.names || []) if (isTherapist(employees.find(t => t.name === n))) row(n).days.add(a.day);
+  for (const c of clock) { const t = c.in && c.out && employees.find(t => t.id === c.emp); if (t?.role === "out") row(t.name).days.add(c.day); }
   return Object.values(out).map(r => {
     const t = employees.find(t => t.name === r.name), allowance = t?.role === "out" ? r.days.size * ALLOWANCE : 0;
     return { name: r.name, role: t?.role || "in", days: r.days.size, clients: r.clients, sales: r.sales, commission: r.commission, allowance, penalties: r.penalties, total: r.commission + allowance - r.penalties };
@@ -107,12 +118,17 @@ async function api(req, env, me, col, id, sub, url) {
   // POS data for both roles: what can be sold, who can do it, and today's sales (without commissions)
   if (col === "pos" && method === "GET") {
     const day = businessDay(), ahead = await byDay(env, "reservations", day, "9999-12-31");
+    const employees = await all(env, "employees"), times = await byDay(env, "clock", day, day), add = await get(env, "settings", "addface");
     return json({
       day,
       services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s), ext30: ext30Of(s) })),
       // Massages started but not paid yet, oldest first. A therapist is busy until start + service time.
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
-      therapists: (await all(env, "employees")).filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
+      therapists: employees.filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
+      // Attendance: who can time in, and their times today. closed: the spa is closed, so Time Out is open.
+      staff: employees.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id); return { id: e.id, name: e.name, job: e.role === "cashier" ? "Receptionist" : "Therapist", in: c?.in?.at || "", out: c?.out?.at || "", ask: Object.keys(c?.ask || {}) }; }).sort((a, b) => a.name.localeCompare(b.name)),
+      closed: Date.now() >= closesAt(day),
+      addFace: add?.until > Date.now() ? { id: add.emp, name: add.name, until: add.until } : null,
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
       reservations: ahead.filter(r => r.day === day),
       // Every booking still to come, with when it was made: the red count on the POS is the ones nobody has tapped "Got it" on
@@ -215,6 +231,72 @@ async function api(req, env, me, col, id, sub, url) {
     return json(await byDay(env, "reservations", from, to));
   }
 
+  // ---- Attendance: one clock doc per person per business day.
+  // { day, emp, name, in: { at, how, score, live }, out: {...}, ask: { in, out } (waiting for the owner), log: [every change] }
+  // Times are always this server's clock, never the tablet's. The tablet sends the numbers of the face it sees and
+  // the server decides whose it is, so saved faces never leave the server.
+  // ponytail: read-then-write, like gift codes: two changes to one person's day in the same second could lose one; fine for one front desk
+  const change = (c, kind, to, why, by) => { (c.log ||= []).push({ at: new Date().toISOString(), by, kind, from: c[kind]?.at || "", to: to?.at || "", why }); if (to) c[kind] = to; else delete c[kind]; };
+  const isFace = v => Array.isArray(v) && v.length === 128 && v.every(Number.isFinite) && v.some(Boolean);
+  const matchFace = async (d, skip) => {
+    const people = (await all(env, "employees")).filter(e => clocksIn(e) && e.id !== skip), saved = await all(env, "faces");
+    return who(d, people.map(e => ({ id: e.id, name: e.name, faces: saved.find(f => f.id === e.id)?.faces })).filter(p => p.faces));
+  };
+  if (col === "clock" && method === "POST" && !id) {
+    const d = await body(), kind = d.kind === "out" ? "out" : "in", now = Date.now(), at = new Date(now).toISOString(), day = businessDay(now), closed = now >= closesAt(day);
+    const open = async emp => { const key = `${day}_${emp.id}`; return [key, await get(env, "clock", key) || { day, emp: emp.id, name: emp.name }]; };
+    if (d.act === "scan") {
+      if (kind === "out" && !closed) return fail("Time Out opens at 2:00 AM, when the spa closes", 403);
+      if (kind === "in" && closed) return fail("The spa is closed, so the owner has to approve a Time In now", 403);
+      if (!isFace(d.face) || !isFace(d.side)) return fail("Bad document", 400);
+      const face = unit(d.face), m = await matchFace(face);
+      if (alike(face, unit(d.side)) < 0.3) return fail("The face changed during the scan", 409);
+      if (!m.sure) return fail("We could not tell who you are", 404);
+      const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name };
+      // First in, last out. What the owner set or approved is never changed by a scan.
+      if (kind === "in" && c.in) return json({ ...mine, at: c.in.at, already: true });
+      if (kind === "out" && c.out && c.out.how !== "face") return json({ ...mine, at: c.out.at, in: c.in?.at, already: true });
+      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today`, 409);
+      c.undo = { kind, at: now, was: c[kind] };
+      c[kind] = { at, how: "face", score: +m.score.toFixed(3), live: +(+d.live || 0).toFixed(3) };
+      if (kind === "out" && c.ask) delete c.ask.out; // asked to leave early but stayed: the real Time Out counts
+      await put(env, "clock", key, c);
+      return json({ ...mine, at, in: c.in?.at }, 201);
+    }
+    const emp = await get(env, "employees", str(d.employee, 64));
+    if (!clocksIn(emp)) return fail("Pick your name", 400);
+    const [key, c] = await open({ id: str(d.employee, 64), name: emp.name });
+    // "Not me": takes the scan back within a minute, and the owner sees that it happened
+    if (d.act === "undo") {
+      if (!c.undo || now - c.undo.at > 60e3) return fail("Too late to take it back. Tell the owner.", 409);
+      change(c, c.undo.kind, c.undo.was, "Not me", "pos"); delete c.undo;
+      await put(env, "clock", key, c); return ok();
+    }
+    // The scan didn't work, or leaving early: the time waits for the owner
+    if (d.act === "ask") {
+      if (kind === "in" && c.in) return fail(`${emp.name} is already in`, 409);
+      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${emp.name} has no Time In today`, 409);
+      if (kind === "out" && c.out) return fail(`${emp.name} is already out`, 409);
+      if (kind === "in" && c.ask?.in) return json({ at: c.ask.in }); // first in
+      c.ask = { ...c.ask, [kind]: at };
+      await put(env, "clock", key, c); return json({ at }, 201);
+    }
+    return fail("Bad document", 400);
+  }
+  // Adding a face works only after the owner picked that person, and for 30 minutes
+  if (col === "faces" && id && (method === "PUT" || (method === "POST" && sub === "no"))) {
+    const add = await get(env, "settings", "addface"), emp = await get(env, "employees", id);
+    if (add?.emp !== id || !(add.until > Date.now()) || !clocksIn(emp)) return fail("Ask the owner to tap Add a face again", 403);
+    if (method === "PUT") {
+      const { faces } = await body();
+      if (!Array.isArray(faces) || faces.length < 3 || faces.length > 10 || !faces.every(isFace)) return fail("Bad document", 400);
+      const m = await matchFace(unit(faces[0]), id);
+      if (m.score >= RULES.same) return fail(`This face is already saved as ${m.person.name}`, 409);
+      await put(env, "faces", id, { at: new Date().toISOString(), faces: faces.map(f => Array.from(unit(f), x => +x.toFixed(4))) });
+    }
+    await del(env, "settings", "addface"); return ok();
+  }
+
   // Everything below is the owner's
   if (!owner) return fail("Owner only", 403);
 
@@ -235,11 +317,53 @@ async function api(req, env, me, col, id, sub, url) {
     await put(env, "reservations", id, { ...r, cancelled: { at: new Date().toISOString(), reason: str((await body()).reason, 100) } }); return ok();
   }
 
+  if (col === "clock" && method === "GET" && !id) {
+    const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+    if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
+    return json(await byDay(env, "clock", from, to));
+  }
+  // The owner approves or rejects a time that is waiting, or sets the right times. Every change is kept in the log.
+  if (col === "clock" && id && ((method === "POST" && sub === "answer") || (method === "PUT" && !sub))) {
+    const d = await body(), emp = await get(env, "employees", id), key = `${d.day}_${id}`;
+    if (!isDay(d.day) || d.day > businessDay() || !emp) return fail("Pick a person and a day", 400);
+    const c = await get(env, "clock", key) || { day: d.day, emp: id, name: emp.name };
+    delete c.undo;
+    if (sub === "answer") {
+      const kind = d.kind === "out" ? "out" : "in", at = c.ask?.[kind];
+      if (!at) return fail("This was already answered", 409);
+      if (kind === "out" && d.yes === true && !c.in) return fail("Approve the Time In first", 409);
+      delete c.ask[kind];
+      if (d.yes === true) change(c, kind, { at, how: "approved" }, "Approved", "owner");
+      else c.log = [...(c.log || []), { at: new Date().toISOString(), by: "owner", kind, from: at, to: "", why: "Rejected" }];
+      if (kind === "in" && !c.in) delete c.ask.out; // no Time In, so nothing to leave from
+    } else {
+      const why = str(d.why, 100), t = { in: timeOn(d.day, d.in), out: timeOn(d.day, d.out) };
+      if (!why) return fail("Pick why", 400);
+      if ((d.in && !t.in) || (d.out && !t.out)) return fail("Type the time again", 400);
+      if (t.out && !t.in) return fail("A Time Out needs a Time In", 400);
+      if (t.out && t.out <= t.in) return fail("Time Out must be after Time In", 400);
+      if (Date.parse(t.out || t.in) > Date.now()) return fail("That time has not come yet", 400);
+      // The form has no seconds, so an untouched time stays exactly as scanned
+      for (const k of ["in", "out"]) if ((t[k] || "").slice(0, 16) !== (c[k]?.at || "").slice(0, 16)) change(c, k, t[k] && { at: t[k], how: "owner" }, why, "owner");
+      delete c.ask;
+    }
+    await put(env, "clock", key, c); return ok();
+  }
+  if (col === "faces") {
+    if (method === "GET" && !id) return json((await all(env, "faces")).map(({ id, at }) => ({ id, at }))); // who has one, never the numbers
+    if (method === "DELETE" && id) { await del(env, "faces", id); return ok(); }
+    if (method === "POST" && id && sub === "ask") {
+      const emp = await get(env, "employees", id); if (!clocksIn(emp)) return fail("Pick a therapist or receptionist", 400);
+      await put(env, "settings", "addface", { emp: id, name: emp.name, until: Date.now() + 30 * 60e3 }); return ok();
+    }
+  }
+
   if (col === "report" && method === "GET") {
     const from = url.searchParams.get("from"), to = url.searchParams.get("to");
     if (!isDay(from) || !isDay(to)) return fail("from and to dates required", 400);
-    const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to), attendance = await byDay(env, "attendance", from, to);
-    return json({ sales, penalties, attendance, cancelled: await byDay(env, "cancelled", from, to), expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, await all(env, "employees"), attendance) });
+    const sales = await byDay(env, "sales", from, to), penalties = await byDay(env, "penalties", from, to), attendance = await byDay(env, "attendance", from, to), clock = await byDay(env, "clock", from, to);
+    const employees = await all(env, "employees");
+    return json({ stayOut: employees.filter(e => e.role === "out").map(e => e.id), sales, penalties, attendance, clock, cancelled: await byDay(env, "cancelled", from, to), expenses: await byDay(env, "expenses", from, to), history: await byDay(env, "history", from, to), pay: pay(sales, penalties, employees, attendance, clock) });
   }
   if (col === "cashier-password" && method === "PUT") {
     const pw = str((await body()).password, 200);
@@ -251,17 +375,19 @@ async function api(req, env, me, col, id, sub, url) {
   if (col === "employees" && method === "PUT" && id) {
     const d = await body(), name = str(d.name, 60);
     if (!name || !ROLES.includes(d.role)) return fail("Name and role required", 400);
-    await put(env, "employees", id, { name, role: d.role, active: d.active !== false, since: str(d.since, 10) || businessDay() });
+    const emp = { name, role: d.role, active: d.active !== false, since: str(d.since, 10) || businessDay() };
+    await put(env, "employees", id, emp);
+    if (!clocksIn(emp)) await del(env, "faces", id); // someone who leaves has their face deleted
     return ok();
   }
   if (OWNER_COLS.has(col)) {
     if (method === "GET" && !id) return json(await all(env, col));
     if (method === "PUT" && id) { await put(env, col, id, await body()); return ok(); }
-    if (method === "DELETE" && id) { await del(env, col, id); return ok(); }
+    if (method === "DELETE" && id) { await del(env, col, id); if (col === "employees") await del(env, "faces", id); return ok(); }
   }
   if (col === "backup" && method === "GET") {
-    const out = {};
-    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "payouts", "cancelled", "reservations"]) out[c] = await all(env, c);
+    const out = {}; // no faces: they stay in the database, and adding one again takes a minute
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "clock", "payouts", "cancelled", "reservations"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);

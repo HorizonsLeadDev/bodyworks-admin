@@ -67,13 +67,12 @@ async function start() {
     // The cashier's top bar: the two POS tabs, the time, today's customers and sales, and Sign out tucked in a menu
     document.body.classList.add("pos");
     $("#ctabs")?.remove(); // start() can run twice (for example a double tap on Sign in), so never add the tabs twice
-    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="newn" role="status"></span></button></nav>`);
+    $(".top h1").insertAdjacentHTML("afterend", `<nav class="ctabs" id="ctabs" aria-label="POS"><button data-ct="pos">New sale</button><button data-ct="sales">Today's sales</button><button data-ct="rsv">Bookings<span id="newn" role="status"></span></button><button data-ct="att">Attendance</button></nav>`);
     $("#ctabs").onclick = e => { const b = e.target.closest("[data-ct]"); if (b) show(b.dataset.ct); };
     $("#who").innerHTML = `<span class="stats"><span><small id="cdate"></small><strong id="ctime" class="n"></strong></span><span><small>Customers</small><strong id="ccust" class="n">–</strong></span><span><small>Sales today</small><strong id="csales" class="n">–</strong></span></span>
-      <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><a class="btn ghost" href="/cameratest" id="camtest">Camera test</a><button class="btn ghost" id="out">Sign out</button></div></details>`;
+      <details class="menu"><summary aria-label="Menu">☰</summary><div><span class="muted">Signed in as cashier</span><button class="btn ghost" id="out">Sign out</button></div></details>`;
     tick();
   } else $("#who").innerHTML = `<button class="link" id="out">Sign out</button>`;
-  if ($("#camtest")) $("#camtest").onclick = e => { if ((tab === "pos" ? busyOrder() : kept) && !confirmTap($("#camtest"), "Clears the order. Tap again")) e.preventDefault(); };
   $("#out").onclick = async () => { if (!confirmTap($("#out"), "Tap again to sign out")) return; await api("POST", "logout", {}); location.reload(); };
   if (me.role === "owner") {
     const tabs = [["today", "Today"], ["expense", "Expenses"], ["pay", "Payday"], ["staff", "Employees"], ["rsv", "Bookings"], ["more", "More"]];
@@ -86,14 +85,21 @@ async function start() {
 function show(t) {
   // Changing tabs keeps the order being made: what is typed in its boxes is put back by posView
   if (tab === "pos" && $("#cname")) kept = busyOrder() ? { gift: $("#gift").value, idno: $("#idno").value, cname: $("#cname").value } : null;
+  if (tab === "att") att?.stop();
   tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
-  const lit = ["reports", "settings"].includes(t) ? "more" : t;
+  const lit = ["reports", "settings"].includes(t) ? "more" : t === "fix" ? "staff" : t;
   document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));
   $("#main").onclick = $("#main").onchange = null;
   $("#main").classList.toggle("wide", t === "today");
   scrollTo(0, 0);
-  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView })[t]();
+  ({ today: todayView, expense: expenseView, pay: payView, staff: staffView, reports: reportsView, settings: settingsView, more: moreView, pos: posView, sales: salesView, rsv: reservationsView, att: attView, fix: fixView })[t]();
+}
+// The cashier's Attendance tab has its own file, with the camera; it loads the first time the tab opens
+let att, addSeen;
+async function attView() {
+  if (!att) { $("#main").innerHTML = `<p class="muted" style="padding:20px">Loading…</p>`; att = await import("./attend.js"); }
+  if (tab === "att") await att.home();
 }
 // Anything that fails to load (for example the shop wifi drops) shows a plain message with a Try again button
 $("#retry").onclick = () => location.reload();
@@ -110,6 +116,7 @@ function confirmTap(b, text) {
 }
 
 function login() {
+  att?.stop(); tab = null; $("#main").onclick = $("#main").onchange = null; // nothing from the old screen may draw over the sign-in form
   $("#tabs").hidden = true; $("#who").textContent = ""; $("#ctabs")?.remove(); document.body.classList.remove("pos");
   document.body.classList.add("big");
   $("#main").innerHTML = `<form class="center card" id="lf"><img class="mark" src="/img/logo.png" alt="BodyWorks Massage" width="260" height="86"><h2>Welcome</h2><label for="pw">Password</label>
@@ -134,8 +141,9 @@ async function todayView(quiet) {
   if (!quiet) $("#main").innerHTML = `<p class="muted">Loading…</p>`;
   // Everyone is paid on Sunday for the week Monday to Sunday
   const mon = addD(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7)), sun = addD(mon, 6), payday = d === sun;
-  const [t, wk, p] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos")]);
+  const [t, wk, p, times] = await Promise.all([api("GET", `report?from=${d}&to=${d}`), api("GET", `report?from=${mon}&to=${sun}`), api("GET", "pos"), api("GET", `clock?from=${addD(d, -13)}&to=${d}`)]);
   const r = rd === d ? t : await api("GET", `report?from=${rd}&to=${rd}`);
+  if (tab !== "today") return; // someone moved on while this was loading
   const sum = r => { const live = r.sales.filter(s => !s.void), add = (l, k) => l.reduce((a, x) => a + (+x[k] || 0), 0);
     const sales = add(live, "price") + add(r.history, "sales"), spent = add(r.expenses, "amount"), staff = add(r.pay, "total");
     return { sales, people: live.length + add(r.history, "clients"), spent, staff, left: sales - spent - staff, by: k => add(live.filter(s => s.pay === k), "price") }; };
@@ -148,9 +156,18 @@ async function todayView(quiet) {
     ...r.sales.filter(s => s.startedAs && !s.void).map(s => [s.at, `<b>Changed</b> ${esc(s.service)} · ${esc(s.therapist)} · ${peso(s.price)}`, `Started as ${esc(s.startedAs)}`]),
   ].sort((x, z) => x[0] < z[0] ? 1 : -1);
 
+  // Attendance that needs her: times waiting for a yes, people with no Time Out, and scans someone took back
+  const dayName = x => x === d ? "" : x === bizDay(1) ? " yesterday" : " on " + fmt(x, { month: "short", day: "numeric" }), fixBtn = c => `<button class="btn ghost small" data-fix="${esc(c.emp)}" data-day="${c.day}">Fix time</button>`;
+  const wait = times.sort((x, z) => x.day < z.day ? 1 : -1).flatMap(c => [
+    ...Object.entries(c.ask || {}).map(([k, at]) => [`<b>${esc(c.name)}</b> asks to time ${k} at ${clock(at)}${dayName(c.day)}`, k === "out" && Date.parse(at) < closesAt(c.day) ? "Leaving before the spa closes." : "Without a face scan.",
+      `<button class="btn small" data-yes="1" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Approve</button><button class="btn danger small" data-yes="" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Reject</button>`]),
+    ...(c.day < d && c.in && !c.out && !c.ask?.out ? [[`<b>${esc(c.name)}</b> has no Time Out${dayName(c.day)}`, `Timed in at ${clock(c.in.at)}.`, fixBtn(c)]] : []),
+    ...(c.day >= bizDay(1) ? (c.log || []).filter(l => l.why === "Not me").map(l => [`Someone tapped “Not me” after a scan as <b>${esc(c.name)}</b>`, `Time ${l.kind} ${clock(l.from)} was taken back${dayName(c.day)}.`, fixBtn(c)]) : []),
+  ]), inNow = times.filter(c => c.day === d && c.in && !c.out).sort((x, z) => x.in.at < z.in.at ? -1 : 1), gone = times.filter(c => c.day === d && c.out).map(c => c.name);
+
   // Right now: massages started and not paid yet
   const busy = new Set(), live = p.open.flatMap(o => o.items.map(it => { busy.add(it.who); const end = Date.parse(o.start) + it.mins * 6e4; return { ...it, end, done: now >= end }; }));
-  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && (!inToday || inToday.includes(n)));
+  const inToday = t.attendance[0]?.names, free = p.therapists.map(x => x.name).filter(n => !busy.has(n) && !gone.includes(n) && (!inToday || inToday.includes(n) || inNow.some(c => c.name === n)));
 
   // One line per order; tap to see the details
   const orders = Object.values(r.sales.sort((x, z) => x.at < z.at ? 1 : -1).reduce((o, s) => ((o[s.order || s.id] ||= []).push(s), o), {}));
@@ -160,7 +177,7 @@ async function todayView(quiet) {
 
   $("#main").innerHTML = `
     <p class="hello">${longDate(d)}<small class="muted">Updated ${clock(now)} · refreshes by itself</small></p>
-    ${look.length ? `<section class="card look"><h2>Needs a look · ${look.length}</h2><ul class="list">${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
+    ${look.length + wait.length ? `<section class="card look"><h2>Needs a look · ${look.length + wait.length}</h2><p class="msg err" id="lmsg" role="alert"></p><ul class="list">${wait.map(([what, why, btns]) => `<li class="ask1"><div class="grow">${what}<br><span class="muted">${why}</span></div><span class="abtns">${btns}</span></li>`).join("")}${look.map(([, what, why]) => `<li><div class="grow">${what}<br><span class="muted">${why}</span></div></li>`).join("")}</ul></section>` : ""}
     <div class="three">
       <div class="big-card in"><span>Sales today</span><b class="n">${peso(a.sales)}</b><small>${a.people} ${a.people === 1 ? "customer" : "customers"}</small></div>
       <div class="big-card out"><span>Expenses today</span><b class="n">${peso(a.spent)}</b><small>${esc([...new Set(t.expenses.map(e => e.cat))].join(", ")) || "None yet"}</small></div>
@@ -170,6 +187,7 @@ async function todayView(quiet) {
       <section class="card drawer"><h2>Cash drawer</h2><p class="dr n">${peso(PETTY + a.by("cash"))}</p><p class="muted">₱2,000 petty cash + ${peso(a.by("cash"))} cash sales</p>
         <p class="muted small">GCash ${peso(a.by("gcash"))} · Card ${peso(a.by("card"))}</p></section>
       <section class="card now"><h2>Right now</h2>${live.length || free.length ? `<ul class="list">${live.map(x => `<li><div class="grow"><b>${esc(x.who)}</b><br><span class="muted">${esc(x.name)} · ${x.done ? "finished " + clock(x.end) : "until " + clock(x.end)}</span></div><span class="st ${x.done ? "r" : "w"}">${x.done ? "Not paid yet" : "Busy"}</span></li>`).join("")}${free.length ? `<li><div class="grow"><b>${esc(free.join(", "))}</b></div><span class="st g">Free</span></li>` : ""}</ul>` : `<p class="muted">No therapists set up.</p>`}</section>
+      ${inNow.length ? `<section class="card now"><h2>In now · ${inNow.length} ${inNow.length === 1 ? "person" : "people"}</h2><ul class="list">${inNow.map(c => `<li><b class="grow">${esc(c.name)}</b><span class="n">${clock(c.in.at)}</span></li>`).join("")}</ul></section>` : ""}
     </div>
     <section class="card sl2" id="record"><div class="slhead"><h2>Sales record</h2><div class="daynav"><button class="btn ghost" data-rd="-1" aria-label="Day before" ${rd <= RECORD_FROM ? "disabled" : ""}>‹</button><input type="date" id="rdpick" aria-label="Pick a day" min="${RECORD_FROM}" max="${d}" value="${rd}"><button class="btn ghost" data-rd="1" aria-label="Next day" ${rd >= d ? "disabled" : ""}>›</button></div></div>
       <p class="rdname">${rd === d ? "Today, " : rd === bizDay(1) ? "Yesterday, " : ""}${longDate(rd)}</p>
@@ -179,7 +197,14 @@ async function todayView(quiet) {
     <button class="btn ghost huge" id="gopay">₱ ${payday ? "Payday today" : "Payday is Sunday"} · ${peso(wk.pay.reduce((a, p) => a + p.total, 0))} so far</button></div>`;
   $("#addexp").onclick = () => show("expense"); $("#gopay").onclick = () => show("pay");
   const go = day => { recDay = day < RECORD_FROM ? RECORD_FROM : day > d ? d : day; todayView(true).then(() => $("#record").scrollIntoView({ block: "start" })); };
-  $("#main").onclick = e => { const x = e.target.closest("[data-rd]"); if (x) go(addD(rd, +x.dataset.rd)); };
+  $("#main").onclick = async e => {
+    const x = e.target.closest("[data-rd]"); if (x) return go(addD(rd, +x.dataset.rd));
+    const f = e.target.closest("[data-fix]"); if (f) return fixTime(f.dataset.fix, f.dataset.day, "today");
+    const y = e.target.closest("[data-yes]"); if (!y || (!y.dataset.yes && !confirmTap(y, "Tap again to reject"))) return;
+    y.parentNode.querySelectorAll("button").forEach(b => b.disabled = true);
+    try { await api("POST", `clock/${y.dataset.emp}/answer`, { day: y.dataset.day, kind: y.dataset.kind, yes: !!y.dataset.yes }); todayView(true); }
+    catch (err) { $("#lmsg").textContent = "Not saved. " + err.message; y.parentNode.querySelectorAll("button").forEach(b => b.disabled = false); }
+  };
   $("#rdpick").onchange = e => e.target.value && go(e.target.value);
 }
 
@@ -477,11 +502,15 @@ async function payView() {
   // Pay slip: each day's customers and commission, plus the allowance on days in
   const slip = p => { const ds = {}; for (const s of r.sales) if (!s.void && s.therapist === p.name) { const d = ds[s.day] ||= { n: 0, v: 0, c: 0 }; d.n++; d.v += s.price; d.c += s.commission || 0; }
     for (const a of r.attendance) if ((a.names || []).includes(p.name)) ds[a.day] ||= { n: 0, v: 0, c: 0 };
+    if (p.role === "out") for (const c of r.clock) if (c.in && c.out && c.name === p.name) ds[c.day] ||= { n: 0, v: 0, c: 0 };
     return table(["Day", "Customers", "Sales", "Commission"], Object.keys(ds).sort().map(k => [fmt(k, { weekday: "short", month: "short", day: "numeric" }), ds[k].n, peso(ds[k].v), peso(ds[k].c)])); };
+  // Time Out opens at 2 AM, after payday, so on payday the ₱150 of people still in is not counted yet
+  const today = bizDay(), later = r.clock.filter(c => c.day === today && c.in && !c.out && r.stayOut.includes(c.emp) && !r.sales.some(s => !s.void && s.day === today && s.therapist === c.name) && !r.attendance.some(a => a.day === today && a.names?.includes(c.name))).map(c => c.name);
   $("#main").innerHTML = `
     <h2 class="ask">Payday · Sunday, ${fmt(sun, { month: "long", day: "numeric" })}</h2>
     <div class="seg" role="group" aria-label="Week"><button type="button" data-w="0" aria-pressed="${!payWeek}">This week</button><button type="button" data-w="1" aria-pressed="${!!payWeek}">Last week</button></div>
     <p class="muted">${short(mon)} to ${short(sun)}. Tap Mark as paid after handing over the money.</p>
+    ${later.length ? `<p class="card"><b>${esc(later.join(", "))}</b>: today's ₱150 is added after they time out at 2 AM. To pay it now, tap their name in “Who's in today” on the Employees page first.</p>` : ""}
     ${r.pay.length ? r.pay.map(p => { const x = done[p.name]; return `<section class="card payc ${x ? "paid" : ""}" data-name="${esc(p.name)}">
       <div class="emp-head"><b>${esc(p.name)}</b>${x ? `<span class="st g">✓ Paid ${fmt(x.at.slice(0, 10), { month: "short", day: "numeric" })}</span>` : `<span class="badge ${p.role}">${p.role === "out" ? "Stay-out" : "Stay-in"}</span>`}</div>
       <dl class="sums">
@@ -504,13 +533,20 @@ async function payView() {
 }
 
 // ---------- Owner: employees ----------
+let timesDay = null, facesOpen = false; // the day shown in Times (null = today)
 async function staffView() {
   // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
-  const [all, att] = await Promise.all([api("GET", "employees"), api("GET", "attendance")]), day = bizDay(), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
+  const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces")]), here = att.find(a => a.id === day)?.names || [], now = all.filter(e => e.active !== false).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name)), past = all.filter(e => e.active === false);
   const roleBtns = (cur, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === cur}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   $("#main").innerHTML = `
     <h2 class="ask">Employees</h2>
-    <section class="card"><h2>Who's in today</h2><p class="muted">Tap each therapist who came in. Stay-out therapists get the ₱150 allowance for each day in.</p>
+    <section class="card"><div class="slhead"><h2>Times ${td === day ? "today" : "that day"}</h2><div class="daynav"><button class="btn ghost" data-td="-1" aria-label="Day before">‹</button><button class="btn ghost" data-td="1" aria-label="Next day" ${td >= day ? "disabled" : ""}>›</button></div></div><p class="rdname">${longDate(td)}</p>
+      <div class="scroll"><table class="times"><thead><tr><th>Name</th><th>Time in</th><th>Time out</th><th>How</th><th class="r">Change</th></tr></thead><tbody>${now.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id) || {}, how = HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how];
+        return `<tr><td><b>${esc(e.name)}</b><small>${e.role === "cashier" ? "Receptionist" : "Therapist"}</small></td><td class="n">${c.in ? clock(c.in.at) : td === day ? "Not in yet" : "–"}</td><td class="n">${c.out ? clock(c.out.at) : !c.in ? "" : td === day ? "Still in" : `<span class="st r">No time out</span>`}</td><td>${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="r"><button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button></td></tr>`; }).join("")}</tbody></table></div>
+      <p class="muted small">A stay-out therapist with a Time In and a Time Out gets the ₱150 allowance, even with no customer.</p></section>
+    <details class="card" id="faces" ${facesOpen ? "open" : ""}><summary>Add a face · ${now.filter(e => clocksIn(e) && faces.some(f => f.id === e.id)).length} of ${now.filter(clocksIn).length} saved</summary><p class="muted">Pick the person here. The Attendance tab on the POS tablet then opens the camera for them.</p><p class="msg" id="fmsg" role="status"></p>
+      <ul class="list">${now.filter(clocksIn).map(e => { const f = faces.find(f => f.id === e.id); return `<li class="ask1"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${f ? "Saved " + fmt(f.at.slice(0, 10), { month: "short", day: "numeric" }) : "No face yet"}</span></div><span class="abtns"><button class="btn small${f ? " ghost" : ""}" data-face="${esc(e.id)}">${f ? "Scan again" : "Add"}</button>${f ? `<button class="btn danger small" data-unface="${esc(e.id)}">Delete</button>` : ""}</span></li>`; }).join("")}</ul></details>
+    <section class="card"><h2>Who's in today</h2><p class="muted">For a therapist who came in but has no times above. Stay-out therapists get the ₱150 allowance for each day in.</p>
       <div class="chk" role="group" aria-label="Who's in today">${now.filter(e => e.role === "in" || e.role === "out").map(e => `<button type="button" data-in="${esc(e.name)}" aria-pressed="${here.includes(e.name)}">${here.includes(e.name) ? "✓ " : ""}${esc(e.name)}</button>`).join("")}</div></section>
     ${now.length ? now.map(e => `<section class="card emp" data-id="${esc(e.id)}"><div class="emp-head"><b>${esc(e.name)}</b><span class="badge ${e.role}">${ROLE[e.role]?.[0] || e.role}</span></div>
       <details><summary>Change role or remove</summary>${roleBtns(e.role, "Role of " + esc(e.name))}<button class="btn danger wide" data-rm>Remove ${esc(e.name)}</button></details></section>`).join("") : `<p class="muted">No employees yet.</p>`}
@@ -520,6 +556,13 @@ async function staffView() {
   const save = e => api("PUT", "employees/" + e.id, e);
   $("#main").onclick = async ev => {
     const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.td) { timesDay = addD(td, +b.dataset.td); return staffView(); }
+    if (b.dataset.fix) return fixTime(b.dataset.fix, td, "staff");
+    if (b.dataset.face) { facesOpen = true; const n = all.find(e => e.id === b.dataset.face).name; b.disabled = true;
+      try { await api("POST", `faces/${b.dataset.face}/ask`, {}); $("#fmsg").className = "msg ok"; $("#fmsg").textContent = `Now go to the POS tablet with ${n}. The Attendance tab asks for the face. This works for 30 minutes.`; }
+      catch (err) { $("#fmsg").className = "msg err"; $("#fmsg").textContent = err.message; }
+      b.disabled = false; return; }
+    if (b.dataset.unface) { if (confirmTap(b, "Tap again to delete")) { facesOpen = true; await api("DELETE", "faces/" + b.dataset.unface); staffView(); } return; }
     if (b.dataset.in) { const n = b.dataset.in, names = here.includes(n) ? here.filter(x => x !== n) : [...here, n]; await api("PUT", "attendance/" + day, { day, names }); return staffView(); }
     const card = b.closest("[data-id]"), emp = card && all.find(x => x.id === card.dataset.id);
     if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
@@ -535,6 +578,35 @@ async function staffView() {
   };
 }
 const ROLES = ["in", "out", "cashier", "misc"];
+const clocksIn = e => ["in", "out", "cashier"].includes(e.role); // attendance is for therapists and receptionists
+const HOW = { face: ["Face scan", "g"], approved: ["You approved", "w"], owner: ["You set it", "w"] };
+const closesAt = day => Date.parse(day + "T18:00:00Z"); // 2 AM Manila, like the server
+const hm = iso => iso ? new Date(Date.parse(iso) + 8 * 3600e3).toISOString().slice(11, 16) : "";
+
+// ---------- Owner: fix one person's times on one day ----------
+let fixing = null; // { emp, day, back }
+const fixTime = (emp, day, back) => { fixing = { emp, day, back }; show("fix"); };
+async function fixView() {
+  if (!fixing) return show("staff");
+  const { emp, day, back } = fixing, [all, list] = await Promise.all([api("GET", "employees"), api("GET", `clock?from=${day}&to=${day}`)]);
+  const e = all.find(x => x.id === emp), c = list.find(x => x.emp === emp) || {}, WHY = ["Forgot to time out", "Scan did not work", "Wrong time", "Other"];
+  let why = "";
+  const from = t => t ? clock(t) : "no time", seen = [c.in, c.out].filter(x => x?.how === "face");
+  $("#main").innerHTML = `<button class="btn ghost" id="back">‹ Back</button>
+    <form class="card" id="ff" style="margin-top:14px"><p class="ask" style="margin:0">${esc(e.name)}, ${longDate(day)}</p><p class="muted">Set the correct time, then tap Save. After midnight still counts as this day.</p>
+      <div class="row2"><div><label for="fi">Time in</label><input id="fi" type="time" value="${hm(c.in?.at || c.ask?.in)}"></div><div><label for="fo">Time out</label><input id="fo" type="time" value="${hm(c.out?.at || c.ask?.out)}"></div></div>
+      <p class="ask-sub">Why?</p><div class="chk" role="group" aria-label="Why">${WHY.map(w => `<button type="button" data-why="${w}" aria-pressed="false">${w}</button>`).join("")}</div>
+      <p class="msg err" id="ferr" role="alert" style="margin-top:12px"></p><button class="btn huge">Save</button></form>
+    <section class="card"><h2>Changes to this day</h2>${c.log?.length ? `<ul class="list">${c.log.map(l => `<li><div class="grow"><b>Time ${l.kind}: ${from(l.from)} to ${from(l.to)}</b><br><span class="muted">${esc(l.why)} · ${fmt(l.at.slice(0, 10), { month: "short", day: "numeric" })}, ${clock(l.at)}${l.by === "pos" ? " · on the POS" : ""}</span></div></li>`).join("")}</ul>` : `<p class="muted">Nothing changed yet. Every change is listed here with the old time, the new time and the reason.</p>`}
+      ${seen.length ? `<p class="muted small">Face match ${seen.map(x => Math.round(x.score * 100)).join(" and ")} (42 or more counts as the same person). Photo check ${seen.map(x => Math.round(x.live * 100)).join(" and ")} out of 100. The photo check is only a hint.</p>` : ""}</section>`;
+  $("#back").onclick = () => show(back);
+  $(".chk").onclick = ev => { const b = ev.target.closest("[data-why]"); if (b) { why = b.dataset.why; document.querySelectorAll("[data-why]").forEach(x => x.setAttribute("aria-pressed", x === b)); } };
+  $("#ff").onsubmit = async ev => {
+    ev.preventDefault(); if (!why) return $("#ferr").textContent = "Please tap why.";
+    try { await api("PUT", "clock/" + emp, { day, in: $("#fi").value, out: $("#fo").value, why }); done("Saved", `${esc(e.name)} · ${longDate(day)}`); show(back); }
+    catch (err) { $("#ferr").textContent = "Not saved. " + err.message; }
+  };
+}
 
 // ---------- Owner: reports (details for whoever helps her) ----------
 // Reports: how the business did over a week, month, year or its whole life, next to the same stretch a year before.
@@ -782,10 +854,14 @@ async function settingsView() {
 // so new sales and bookings show on every device without reloading. A screen where someone is typing is left alone.
 // After an update goes live the screen reloads itself too, but never in the middle of an order or while someone is typing.
 async function refresh() {
-  if (document.hidden || !me) return;
+  if (document.hidden || !me || !tab) return;
   const typing = document.activeElement?.matches("input, select, textarea") || $("details[open]");
-  if (stale && !typing && !(tab === "pos" ? busyOrder() : kept)) return location.reload();
-  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats(); return paint(); }
+  if (stale && !typing && tab !== "fix" && !(tab === "att" && att?.busy()) && !(tab === "pos" ? busyOrder() : kept)) return location.reload();
+  if (tab === "pos" && pos) { const t = tab, p = await api("GET", "pos"); if (tab !== t) return; p.services.sort((a, b) => a.price - b.price); pos = p; stats();
+    // The owner picked someone to add: open the camera screen for them, once
+    if (p.addFace && p.addFace.until !== addSeen && !typing && !busyOrder()) { addSeen = p.addFace.until; return show("att"); }
+    return paint(); }
+  if (tab === "att") return att && !att.busy() ? att.home() : undefined;
   if (document.activeElement?.matches("input, select, textarea") || $("#main details[open]")) return;
   if (tab === "today") todayView(true); else if (tab === "sales") salesView(); else if (tab === "rsv") reservationsView();
 }
