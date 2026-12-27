@@ -91,9 +91,7 @@ function show(t) {
   // Changing tabs keeps the order being made: what is typed in its boxes is put back by posView
   if (tab === "pos" && $("#cname")) kept = busyOrder() ? { gift: $("#gift").value, idno: $("#idno").value, cname: $("#cname").value } : null;
   if (tab === "att") att?.stop();
-  tab = t;
-  // On the POS, #att tells the kiosk app to turn the tablet upright (kiosk/ MainActivity)
-  if (me.role === "owner") history.replaceState(null, "", "#" + t); else history.replaceState(null, "", t === "att" ? "#att" : "/");
+  tab = t; if (me.role === "owner") history.replaceState(null, "", "#" + t);
   const lit = ["records", "reports", "settings"].includes(t) ? "more" : t === "fix" ? "staff" : t;
   document.querySelectorAll("#tabs button").forEach(b => b.dataset.tab === lit || b.dataset.tab === t ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("#ctabs button").forEach(b => b.setAttribute("aria-current", b.dataset.ct === t ? "page" : "false"));

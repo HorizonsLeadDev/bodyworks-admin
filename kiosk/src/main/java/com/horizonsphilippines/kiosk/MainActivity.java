@@ -3,7 +3,6 @@ package com.horizonsphilippines.kiosk;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -76,13 +75,6 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return !isPos(r.getUrl()); // links to other sites do nothing, so the cashier can't browse away
-            }
-
-            // Attendance (#att) is used upright, so people look straight into the camera. Every other screen turns as before.
-            @Override
-            public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) {
-                setRequestedOrientation("att".equals(Uri.parse(url).getFragment())
-                        ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             }
 
             @Override
