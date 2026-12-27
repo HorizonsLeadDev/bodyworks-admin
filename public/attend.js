@@ -4,7 +4,7 @@
 import * as F from "./face.js";
 import { RULES as R, alike, average } from "./match.js";
 
-const LIMIT = 20e3, OPENS = "2:00 AM";
+const LIMIT = 20e3, OPENS = "9:00 PM";
 const I = {
   in: '<path d="M14 4h5v16h-5M3 12h11M10 8l4 4-4 4"/>', out: '<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>', check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
@@ -29,8 +29,8 @@ export async function home() {
   if (pos.addFace && pos.addFace.until !== later) return consent(pos.addFace);
   const now = pos.staff.filter(p => p.in && !p.out).sort((a, b) => a.in < b.in ? -1 : 1), c = pos.closed;
   const big = (k, open, sub) => `<button class="attb ${open ? k : "shut"}" data-t="${k}">${ic(open ? k : "lock")}<b>${label(k)}</b><span>${sub}</span></button>`;
-  screen("home", `<div class="posgrid attg"><section class="posleft attl"><h2>Attendance</h2><p class="muted">${c ? "The spa is closed. Tap Time Out, then look at the camera." : "Tap one, then look at the camera."}</p>
-    <div class="attbs">${big("in", !c, c ? "The spa is closed" : "Starting work")}${big("out", c, c ? "Going home" : `Opens at ${OPENS}, when the spa closes`)}</div>
+  screen("home", `<div class="posgrid attg"><section class="posleft attl"><h2>Attendance</h2><p class="muted">${c ? "The spa is closed. Tap Time Out, then look at the camera." : "Tap one, then look at the camera. Time Out opens at 9:00 PM for the noon shift and 2:00 AM for the late shift."}</p>
+    <div class="attbs">${big("in", !c, c ? "The spa is closed" : "Starting work")}${big("out", pos.outOpen, pos.outOpen ? "Going home" : `Opens at ${OPENS}`)}</div>
     <div class="grow"></div><button class="btn ghost" data-ask="${c ? "out" : "in"}">Can't scan? Ask the owner</button></section>
     <aside class="panel" aria-label="In now"><div class="phead"><h2>In now (${now.length})</h2></div>
       ${now.length ? `<ul class="list">${now.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><small class="muted">${p.job}</small></div><span class="n">${clock(p.in)}</span></li>`).join("")}</ul>` : `<p class="muted">Nobody has timed in yet.</p>`}
@@ -39,7 +39,7 @@ export async function home() {
     const b = e.target.closest("[data-t]"), a = e.target.closest("[data-ask]");
     if (a) return ask(a.dataset.ask);
     if (e.target.closest("[data-add]")) return consent(pos.addFace);
-    if (b) (b.dataset.t === "out") === pos.closed ? scan(b.dataset.t) : locked(b.dataset.t);
+    if (b) (b.dataset.t === "out" ? pos.outOpen : !c) ? scan(b.dataset.t) : locked(b.dataset.t);
   };
 }
 
@@ -51,7 +51,7 @@ function message(icon, tone, title, line, small, buttons, secs) {
   if (secs) timer = setTimeout(() => cur === s && buttons[0][1](), secs * 1000);
 }
 const locked = kind => kind === "out"
-  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "The spa is still open.", [["Back", home]])
+  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "9:00 PM for the noon shift, 2:00 AM for the late shift. To leave early, ask the owner.", [["Back", home], ["Ask the owner", () => ask("out"), "ghost"]])
   : message("lock", "navy", "The spa is closed", "", "Time In opens again at 6:00 AM. If you started work already, the owner has to approve your time.", [["Back", home], ["Ask the owner", () => ask("in"), "ghost"]]);
 
 // ---------- Ask the owner: tap your name, and the time waits for her ----------

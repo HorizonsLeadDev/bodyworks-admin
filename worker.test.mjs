@@ -1,4 +1,4 @@
-import worker, { businessDay, commission, pay, ext30Of } from "./worker.js";
+import worker, { businessDay, commission, pay, ext30Of, shiftOf } from "./worker.js";
 // Extra 30 minutes follow each service's own rate (Marco's price list)
 assert.deepEqual([{ name: "Swedish massage", price: 500, mins: 60 }, { name: "Aromatherapy massage", price: 550, mins: 60 }, { name: "Ventosa massage", price: 1000, mins: 90 }, { name: "BodyWorks foot treatment", price: 750, mins: 90 }, { name: "Swedish massage", price: 500, mins: 60, ext30: 0 }].map(ext30Of), [250, 275, 350, 250, 0]);
 import assert from "node:assert";
@@ -237,6 +237,24 @@ assert.ok(!(await bk()).includes("n1"));
   assert.equal(await st("POST", "clock/bea/answer", boss, { day: D, kind: "in", yes: true }), 409);
   assert.deepEqual((await docs()).Bea.in, { at: `${D}T05:00:00.000Z`, how: "approved" });
 
+  // Two shifts: Time Out opens at 9 PM for the noon shift, at 2 AM for the late shift (no shift set = late)
+  at(`${D}T20:59:00+08:00`); assert.equal(await code(cash, scan("out", 2)), 403); assert.equal((await get("pos", cash)).outOpen, false);
+  at(`${D}T21:30:00+08:00`); assert.equal((await get("pos", cash)).outOpen, true);
+  assert.equal(await code(cash, scan("out", 2)), 403); // Bea is on the late shift
+  // D is a Wednesday. The owner puts Bea on the noon shift that day, for the week of Monday 2027-02-08
+  const week = l => ({ set: { bea: l } }), late7 = Array(7).fill("late");
+  assert.equal(await st("PUT", "shifts/2027-02-08", cash, week(late7)), 403); // only the owner
+  assert.equal(await st("PUT", "shifts/2027-02-01", boss, week(["late", "late", "noon", "late", "late", "late", "late"])), 204); // an earlier week, copied forward
+  assert.equal((await get("pos", cash)).staff.find(p => p.id === "bea").shift, "noon");
+  assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(late7)), 204); // this week set: it wins
+  assert.equal((await get("pos", cash)).staff.find(p => p.id === "bea").shift, "late");
+  assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(["late", "late", "noon", "late", "late", "late", "late"])), 204);
+  assert.equal(await code(cash, scan("out", 1)), 403); // Ana: nothing set, so late
+  assert.equal(await code(cash, scan("out", 2)), 201);
+  assert.equal(await code(cash, { act: "undo", employee: "bea" }), 204);
+  assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(late7)), 204);
+  assert.equal(shiftOf([{ id: "2027-02-08", set: { bea: ["noon", "late", "late", "late", "late", "late", "late"] } }], "bea", "2027-02-15"), "noon"); // a later Monday copies it
+  assert.equal(shiftOf([], "bea", "2027-02-15"), "late");
   // Time Out is locked until 2 AM; leaving early asks the owner; Time In is locked after closing
   at(`${E}T01:59:00+08:00`);
   assert.equal(await code(cash, scan("out", 1)), 403); assert.equal((await get("pos", cash)).closed, false);

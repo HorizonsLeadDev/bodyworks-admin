@@ -166,7 +166,7 @@ async function todayView(quiet) {
   // Attendance that needs her: times waiting for a yes, people with no Time Out, and scans someone took back
   const dayName = x => x === d ? "" : x === bizDay(1) ? " yesterday" : " on " + fmt(x, { month: "short", day: "numeric" }), fixBtn = c => `<button class="btn ghost small" data-fix="${esc(c.emp)}" data-day="${c.day}">Fix time</button>`;
   const wait = times.sort((x, z) => x.day < z.day ? 1 : -1).flatMap(c => [
-    ...Object.entries(c.ask || {}).map(([k, at]) => [`<b>${esc(c.name)}</b> asks to time ${k} at ${clock(at)}${dayName(c.day)}`, k === "out" && Date.parse(at) < closesAt(c.day) ? "Leaving before the spa closes." : k === "in" && c.day === d && p.staff.some(s => s.id === c.emp && s.off) ? "Today is their day off." : "Without a face scan.",
+    ...Object.entries(c.ask || {}).map(([k, at]) => [`<b>${esc(c.name)}</b> asks to time ${k} at ${clock(at)}${dayName(c.day)}`, k === "out" && Date.parse(at) < (p.staff.find(s => s.id === c.emp)?.shift === "noon" ? closesAt(c.day) - 5 * 36e5 : closesAt(c.day)) ? "Leaving before their shift ends." : k === "in" && c.day === d && p.staff.some(s => s.id === c.emp && s.off) ? "Today is their day off." : "Without a face scan.",
       `<button class="btn small" data-yes="1" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Approve</button><button class="btn danger small" data-yes="" data-emp="${esc(c.emp)}" data-day="${c.day}" data-kind="${k}">Reject</button>`]),
     ...(c.day < d && c.in && !c.out && !c.ask?.out ? [[`<b>${esc(c.name)}</b> has no Time Out${dayName(c.day)}`, `Timed in at ${clock(c.in.at)}.`, fixBtn(c)]] : []),
     ...(c.day >= bizDay(1) ? (c.log || []).filter(l => l.why === "Not me").map(l => [`Someone tapped “Not me” after a scan as <b>${esc(c.name)}</b>`, `Time ${l.kind} ${clock(l.from)} was taken back${dayName(c.day)}.`, fixBtn(c)]) : []),
@@ -592,16 +592,16 @@ async function payView() {
 }
 
 // ---------- Owner: employees ----------
-let timesDay = null, openEmp = null; // the day shown in the table (null = today), and who is open beside it: an employee id, "new" or null
+let timesDay = null, openEmp = null, shiftWeek = 0; // the day shown in the table (null = today), and who is open beside it: an employee id, "new" or null
 async function staffView(note) {
   // ponytail: loads every attendance day to find today's; one small doc a day, filter by day on the server if it ever gets slow
-  const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces")]);
+  const day = bizDay(), td = timesDay && timesDay < day ? timesDay : day, [all, att, times, faces, shifts] = await Promise.all([api("GET", "employees"), api("GET", "attendance"), api("GET", `clock?from=${td}&to=${td}`), api("GET", "faces"), api("GET", "shifts")]);
   if (tab !== "staff") return;
   const here = att.find(a => a.id === day)?.names || [], byRole = (a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name), now = all.filter(e => e.active !== false).sort(byRole), past = all.filter(e => e.active === false);
   const th = e => e.role === "in" || e.role === "out", ths = now.filter(th), cur = openEmp === "new" ? "new" : now.find(e => e.id === openEmp), ahead = e => (e.offDates || []).filter(x => x >= day).sort();
   const roleBtns = (r0, name) => `<div class="roles" role="group" aria-label="${name}">${ROLES.map(r => `<button type="button" data-role="${r}" aria-pressed="${r === r0}"><b>${ROLE[r][0]}</b><small>${ROLE[r][1]}</small></button>`).join("")}</div>`;
   const row = e => { const c = times.find(c => c.emp === e.id) || {}, how = HOW[[c.out?.how, c.in?.how].find(h => h && h !== "face") || c.in?.how], week = DAYS.filter(([n]) => e.off?.includes(n)).map(x => x[1]).join(", ");
-    return `<tr class="${cur === e ? "on" : ""}"><td><b>${esc(e.name)}</b><small>${ROLE[e.role]?.[0] || ""}</small></td>
+    return `<tr class="${cur === e ? "on" : ""}"><td><b>${esc(e.name)}</b><small>${ROLE[e.role]?.[0] || ""}${clocksIn(e) && !isOff(e, td) ? ` · ${shiftOf(shifts, e.id, td) === "noon" ? "Noon" : "Late"} shift` : ""}</small></td>
       ${clocksIn(e) ? `<td class="n tm">${c.in ? `${clock(c.in.at)}${c.out ? ` to ${clock(c.out.at)}` : td === day ? " <small>Still in</small>" : ""}` : isOff(e, td) ? "Day off" : td === day ? "Not in yet" : "No times"}${c.in && !c.out && td !== day ? ` <span class="st r">No Time Out</span>` : ""}</td><td class="hw">${Object.keys(c.ask || {}).length ? `<span class="st r">Waiting for you</span>` : how ? `<span class="st ${how[1]}">${how[0]}</span>` : ""}</td><td class="dof">${week || "–"}</td><td class="fc">${faces.some(f => f.id === e.id) ? "Saved" : "Not yet"}</td>` : `<td class="tm"></td><td class="hw"></td><td class="dof"></td><td class="fc"></td>`}
       <td class="r act">${clocksIn(e) ? `<button class="btn ghost small" data-fix="${esc(e.id)}">Fix time</button>` : ""}<button class="btn ghost small" data-open="${esc(e.id)}" aria-label="Edit ${esc(e.name)}">Edit</button></td></tr>`; };
   const person = e => { const f = faces.find(f => f.id === e.id);
@@ -616,13 +616,20 @@ async function staffView(note) {
       <h3>Role</h3>${roleBtns("", "Role")}<p class="msg err" id="aerr" role="alert"></p><button class="btn wide">Add employee</button></form>`;
   const single = ths.flatMap(e => ahead(e).map(x => [e.name, x])).sort((a, b) => a[1] < b[1] ? -1 : 1);
   const offs = `<section class="card side offs"><h2>Day offs</h2>${ths.some(e => e.off?.length) || single.length ? `<dl class="sums">${DAYS.map(([n, l]) => [l, ths.filter(e => e.off?.includes(n)).map(e => e.name)]).filter(x => x[1].length).map(([l, names]) => `<div><dt>Every ${l}</dt><dd>${esc(names.join(", "))}</dd></div>`).join("")}${single.map(([n, x]) => `<div><dt>${fmt(x, { weekday: "short", month: "short", day: "numeric" })}</dt><dd>${esc(n)}</dd></div>`).join("")}</dl>` : `<p class="muted">None set yet.</p>`}<p class="muted">To change a day off, tap Edit beside the name.</p></section>`;
+  // Shifts: one row per person who times in, a tap per day switches Noon and Late. Saving writes the whole week.
+  const mon = addD(mondayOf(day), 7 * shiftWeek), wk = [0, 1, 2, 3, 4, 5, 6].map(i => addD(mon, i)), sp = now.filter(clocksIn), short = x => fmt(x, { month: "short", day: "numeric" });
+  const grid = sp.length ? `<section class="card shifts"><div class="slhead"><h2>Shifts<small>${shiftWeek === 0 ? "This week, " : shiftWeek === 1 ? "Next week, " : ""}${short(wk[0])} to ${short(wk[6])}</small></h2><div class="daynav"><button class="btn ghost" data-sw="-1" aria-label="Week before" ${shiftWeek <= -4 ? "disabled" : ""}>‹</button><button class="btn ghost" data-sw="1" aria-label="Next week" ${shiftWeek >= 4 ? "disabled" : ""}>›</button></div></div>
+    <p class="muted">Tap a day to switch between <b>Noon</b> (12 noon to 9 PM) and <b>Late</b> (5 PM to 2 AM). Time Out opens when the shift ends. A new week starts the same as the week before.</p>
+    <div class="shwrap"><table class="shg"><thead><tr><th>Name</th>${wk.map(x => `<th class="${x === day ? "today" : ""}">${fmt(x, { weekday: "short" })}<small>${+x.slice(8)}</small></th>`).join("")}</tr></thead><tbody>
+    ${sp.map(e => `<tr><th>${esc(e.name)}</th>${wk.map((x, i) => isOff(e, x) ? `<td><span class="sh off">Off</span></td>` : `<td><button class="sh ${shiftOf(shifts, e.id, x)}" data-sh="${esc(e.id)}" data-i="${i}" aria-label="${esc(e.name)}, ${longDate(x)}: ${shiftOf(shifts, e.id, x) === "noon" ? "Noon" : "Late"} shift. Tap to switch.">${shiftOf(shifts, e.id, x) === "noon" ? "Noon" : "Late"}</button></td>`).join("")}</tr>`).join("")}
+    </tbody></table></div><p class="msg" id="shmsg" role="status"></p></section>` : "";
   $("#main").innerHTML = `
     <div class="phead2"><h2 class="ask">Employees</h2><div class="acts"><button class="btn" data-open="new">＋ Add an employee</button></div></div>
     <div class="emp2${cur ? " has" : ""}"><section class="card tl"><div class="slhead"><h2>${td === day ? "Today" : td === bizDay(1) ? "Yesterday" : "Times that day"}<small>${longDate(td)}</small></h2><div class="daynav"><button class="btn ghost" data-td="-1" aria-label="Day before">‹</button><button class="btn ghost" data-td="1" aria-label="Next day" ${td >= day ? "disabled" : ""}>›</button></div></div>
       ${now.length ? `<table class="times"><thead><tr><th>Name</th><th>Time in and out</th><th>Checked by</th><th>Day off</th><th>Face</th><th></th></tr></thead><tbody>${now.map(row).join("")}</tbody></table>
       <p class="muted fine">A stay-out therapist with a Time In and a Time Out gets the ₱150 allowance, even with no customer.</p>` : `<p class="muted">No employees yet.</p>`}
       ${past.length ? `<details><summary>Past employees (${past.length})</summary><ul class="list">${past.map(e => `<li data-id="${esc(e.id)}"><div class="grow"><b>${esc(e.name)}</b><br><span class="muted">${ROLE[e.role]?.[0] || ""}</span></div><button class="btn ghost small" data-back>Bring back</button></li>`).join("")}</ul></details>` : ""}</section>
-    ${cur === "new" ? adding : cur ? person(cur) : offs}</div>`;
+    ${cur === "new" ? adding : cur ? person(cur) : offs}</div>${grid}`;
   const say = (text, bad) => { const m = $("#fmsg"); if (m) { m.className = "msg " + (bad ? "err" : "ok"); m.textContent = text; } };
   if (note) say(note);
   // Saves one change, then draws the page again; a failed save says so in the open panel
@@ -630,6 +637,12 @@ async function staffView(note) {
   $("#main").onclick = async ev => {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.td) { timesDay = addD(td, +b.dataset.td); return staffView(); }
+    if (b.dataset.sw) { shiftWeek += +b.dataset.sw; return staffView(); }
+    if (b.dataset.sh) { b.disabled = true;
+      const set = Object.fromEntries(sp.map(e => [e.id, wk.map(x => shiftOf(shifts, e.id, x))])), i = +b.dataset.i;
+      set[b.dataset.sh][i] = set[b.dataset.sh][i] === "noon" ? "late" : "noon";
+      try { await api("PUT", "shifts/" + mon, { set }); await staffView(); $(`[data-sh="${CSS.escape(b.dataset.sh)}"][data-i="${i}"]`)?.focus(); } catch (err) { b.disabled = false; $("#shmsg").className = "msg err"; $("#shmsg").textContent = "Not saved. " + err.message; }
+      return; }
     if (b.dataset.fix) return fixTime(b.dataset.fix, td, "staff");
     if (b.dataset.open || "close" in b.dataset) { const was = openEmp; openEmp = b.dataset.open || null; await staffView(); if (openEmp) { scrollTo(0, 0); (openEmp === "new" ? $("#en") : $("[data-close]")).focus(); } else $(`[data-open="${CSS.escape(was)}"]`)?.focus(); return; }
     if (b.dataset.role && b.closest("#adde")) { b.parentNode.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); return; }
@@ -656,6 +669,9 @@ async function staffView(note) {
 }
 const ROLES = ["in", "out", "cashier", "misc"];
 const isOff = (e, day) => (e.role === "in" || e.role === "out") && !!(e.off?.includes(new Date(day + "T12:00:00Z").getUTCDay()) || e.offDates?.includes(day)); // same as the server
+// Same as the server: the last week set on or before this one, else late
+const mondayOf = x => addD(x, -((new Date(x + "T12:00:00Z").getUTCDay() + 6) % 7));
+const shiftOf = (shifts, emp, day) => { const w = shifts.filter(s => s.id <= mondayOf(day) && s.set?.[emp]).sort((a, b) => a.id < b.id ? 1 : -1)[0]; return w?.set[emp][(new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7] === "noon" ? "noon" : "late"; };
 const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
 const clocksIn = e => ["in", "out", "cashier"].includes(e.role); // attendance is for therapists and receptionists
 const HOW = { face: ["Face scan", "g"], approved: ["You approved", "w"], owner: ["You set it", "w"] };
