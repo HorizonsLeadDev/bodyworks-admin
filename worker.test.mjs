@@ -237,23 +237,24 @@ assert.ok(!(await bk()).includes("n1"));
   assert.equal(await st("POST", "clock/bea/answer", boss, { day: D, kind: "in", yes: true }), 409);
   assert.deepEqual((await docs()).Bea.in, { at: `${D}T05:00:00.000Z`, how: "approved" });
 
-  // Two shifts: Time Out opens at 9 PM for the noon shift, at 2 AM for the late shift (no shift set = late)
+  // Two shifts: Time Out opens at 9 PM for the early shift, at 2 AM for the late shift (no shift set = late)
   at(`${D}T20:59:00+08:00`); assert.equal(await code(cash, scan("out", 2)), 403); assert.equal((await get("pos", cash)).outOpen, false);
   at(`${D}T21:30:00+08:00`); assert.equal((await get("pos", cash)).outOpen, true);
   assert.equal(await code(cash, scan("out", 2)), 403); // Bea is on the late shift
-  // D is a Wednesday. The owner puts Bea on the noon shift that day, for the week of Monday 2027-02-08
+  // D is a Wednesday. The owner puts Bea on the early shift that day, for the week of Monday 2027-02-08
   const week = l => ({ set: { bea: l } }), late7 = Array(7).fill("late");
   assert.equal(await st("PUT", "shifts/2027-02-08", cash, week(late7)), 403); // only the owner
-  assert.equal(await st("PUT", "shifts/2027-02-01", boss, week(["late", "late", "noon", "late", "late", "late", "late"])), 204); // an earlier week, copied forward
-  assert.equal((await get("pos", cash)).staff.find(p => p.id === "bea").shift, "noon");
+  assert.equal(await st("PUT", "shifts/2027-02-01", boss, week(["late", "late", "early", "late", "late", "late", "late"])), 204); // an earlier week, copied forward
+  assert.equal((await get("pos", cash)).staff.find(p => p.id === "bea").shift, "early");
   assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(late7)), 204); // this week set: it wins
   assert.equal((await get("pos", cash)).staff.find(p => p.id === "bea").shift, "late");
-  assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(["late", "late", "noon", "late", "late", "late", "late"])), 204);
+  assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(["late", "late", "early", "late", "late", "late", "late"])), 204);
   assert.equal(await code(cash, scan("out", 1)), 403); // Ana: nothing set, so late
-  assert.equal(await code(cash, scan("out", 2)), 201);
+  assert.equal(await code(cash, { ...scan("out", 2), shift: "late" }), 403); // the late shift's Time Out is still locked
+  assert.equal(await code(cash, { ...scan("out", 2), shift: "early" }), 201);
   assert.equal(await code(cash, { act: "undo", employee: "bea" }), 204);
   assert.equal(await st("PUT", "shifts/2027-02-08", boss, week(late7)), 204);
-  assert.equal(shiftOf([{ id: "2027-02-08", set: { bea: ["noon", "late", "late", "late", "late", "late", "late"] } }], "bea", "2027-02-15"), "noon"); // a later Monday copies it
+  assert.equal(shiftOf([{ id: "2027-02-08", set: { bea: ["early", "late", "late", "late", "late", "late", "late"] } }], "bea", "2027-02-15"), "early"); // a later Monday copies it
   assert.equal(shiftOf([], "bea", "2027-02-15"), "late");
   // Time Out is locked until 2 AM; leaving early asks the owner; Time In is locked after closing
   at(`${E}T01:59:00+08:00`);
@@ -276,7 +277,8 @@ assert.ok(!(await bk()).includes("n1"));
   assert.equal(await code(cash, { act: "undo", employee: "ana" }), 204); assert.equal((await docs()).Ana.out.at, `${D}T18:00:00.000Z`);
 
   // Asked to leave early, then stayed and scanned: the old request is gone. A rejected Time In takes its Time Out request along
-  at(`${E}T12:00:00+08:00`); assert.equal(await code(cash, scan("in", 2)), 201);
+  at(`${E}T12:00:00+08:00`); assert.equal(await code(cash, { ...scan("in", 2), shift: "early" }), 201);
+  { const b = (await get("pos", cash)).staff.find(p => p.id === "bea"); assert.deepEqual([b.shift, b.plan], ["early", "late"]); } // what she tapped wins over the plan
   assert.equal(await code(cash, { act: "ask", kind: "in", employee: "cy" }), 201);
   at(`${E}T23:00:00+08:00`); for (const employee of ["bea", "cy"]) assert.equal(await code(cash, { act: "ask", kind: "out", employee }), 201);
   assert.equal(await st("POST", "clock/cy/answer", boss, { day: E, kind: "out", yes: true }), 409);
