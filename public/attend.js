@@ -93,11 +93,15 @@ async function film(s, limit, job) {
   const before = last; let free; last = new Promise(r => free = r); // the models can do one thing at a time
   let stream;
   try {
-    await before; await load();
+    await before;
     if (cur !== s) throw STOP;
+    load().catch(() => {}); // the camera opens while the models get ready; a failure shows at the await below
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     if (cur !== s) throw STOP;
     const v = $("#v"); v.srcObject = stream; await v.play();
+    hint("Getting the face scanner ready. The first time can take a minute.");
+    await load();
+    if (cur !== s) throw STOP;
     const end = performance.now() + limit;
     return await job(async (ask, good, check) => {
       if (cur === s) $("#say").textContent = ask;
@@ -117,7 +121,7 @@ async function film(s, limit, job) {
     });
   } finally { stream?.getTracks().forEach(t => t.stop()); free(); }
 }
-const trouble = e => e.name === "NotAllowedError" ? "The camera is blocked on this tablet." : e.name === "NotFoundError" ? "This device has no camera." : e.name === "NotReadableError" ? "Another app is using the camera." : plain(e);
+const trouble = e => e.name === "NotAllowedError" ? "The camera is blocked on this tablet." : e.name === "NotFoundError" ? "This device has no camera." : e.name === "NotReadableError" ? "Another app is using the camera." : /allocat|memory/i.test(e.message) ? "The tablet is low on memory. Restart the tablet, then try again." : plain(e);
 const numbers = d => Array.from(d, x => +x.toFixed(4));
 
 async function scan(kind, sh) {
