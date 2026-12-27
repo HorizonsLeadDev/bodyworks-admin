@@ -351,6 +351,12 @@ body.big main.wide{max-width:1240px}
 .abtns{display:flex;gap:8px;flex-wrap:wrap}.times small{display:block;color:var(--muted);font-size:.8rem}.times td{vertical-align:middle}
 @media(max-width:1100px){body.pos .top{padding-inline:14px;gap:10px}.ctabs button{padding-inline:10px;font-size:.95rem}.stats{gap:14px}}
 @media(max-width:899px){.attscan{grid-template-columns:1fr}.attscan .attl>h2{min-height:0}.attg .panel{padding-bottom:16px}.attl{min-height:0}}
+/* .atttall: the camera on top, big centred instructions under it. .attup: drawn turned by --r over the whole sideways screen, to be read with the tablet held upright */
+.attscan.atttall{grid-template-columns:1fr;grid-template-rows:1fr auto;min-height:calc(100dvh - 73px)}.atttall .attcam{min-height:50vh}.atttall .attcam p{font-size:1.4rem;bottom:20px;padding:0 20px}
+.attscan.atttall .attl{padding:24px 28px 28px;align-items:center;text-align:center}.attscan.atttall .st{align-self:center}.attscan.atttall .attl>h2{font-size:2.3rem;min-height:0}.atttall .atts{grid-auto-flow:column;gap:28px}.attscan.atttall .btns{justify-content:center}
+.attup{position:fixed;z-index:30;left:50%;top:50%;width:100vh;width:100dvh;height:100vw;min-height:0!important;transform:translate(-50%,-50%) rotate(var(--r));background:var(--bg,#f7f7f5)}
+/* The camera picture is a mirror, so it must not turn with the words around it */
+.attup .attcam{container-type:size}.attup .attcam video{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(calc(-1*var(--r))) scaleX(-1)}
 @media(max-width:640px){.times thead{display:none}.times tr{display:grid;grid-template-columns:auto auto 1fr;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.times td{border:0;padding:0}.times td:first-child{grid-column:1/3;grid-row:1}.times td:last-child{grid-column:3;grid-row:1}.times td:nth-child(3):not(:empty)::before{content:"to "}}
 @media(max-width:560px){.ask1{flex-wrap:wrap}.ask1 .grow{flex-basis:100%}}
 /* ---------- Owner layout ----------
