@@ -17,6 +17,15 @@ const label = k => k === "in" ? "Time In" : "Time Out";
 // Each screen is a new `cur`; anything still running for an older one sees that and stops
 let cur, timer, models, last = Promise.resolve();
 const screen = (name, html) => { clearTimeout(timer); const s = cur = { name }; $("#main").innerHTML = html; $("#main").scrollTop = 0; return s; };
+// The tablet stays sideways in the kiosk app, but people hold it upright to scan (Marco). So on a sideways touch screen the camera
+// screens are drawn turned: how many degrees, so that the top is the tablet's own top (90 to the left when it does not say).
+const turned = () => innerWidth > innerHeight && innerWidth >= 900 && matchMedia("(pointer:coarse)").matches ? (window.screen.orientation?.angle % 180 ? -window.screen.orientation.angle : -90) : 0;
+const fit = () => {
+  if (!cur?.upright) return;
+  const el = $("#main").firstElementChild, r = turned();
+  el.style.setProperty("--r", r + "deg"); el.classList.toggle("attup", !!r); el.classList.toggle("atttall", !!r || (innerHeight > innerWidth && innerWidth >= 600));
+};
+addEventListener("resize", fit);
 export const busy = () => !!cur && cur.name !== "home";
 export const stop = () => { clearTimeout(timer); cur = null; };
 const load = () => models ||= F.load().catch(e => { models = null; throw e; });
@@ -49,8 +58,10 @@ export async function home() {
 
 // One message in the middle of the screen. buttons: [[text, what it does, style]]; the first one closes it after `secs`
 function message(icon, tone, title, line, small, buttons, secs) {
+  const upright = ["scan", "enroll"].includes(cur?.name); // they still hold the tablet upright
   const s = screen("message", `<div class="attm" role="status"><span class="c ${tone}">${ic(icon)}</span><h2>${esc(title)}</h2>${line ? `<p class="big ${tone}">${esc(line)}</p>` : ""}<p class="muted">${esc(small)}</p>
     <div class="btns">${buttons.map(([t, , c = ""], i) => `<button class="btn ${c}" data-b="${i}">${t}</button>`).join("")}</div></div>`);
+  s.upright = upright; fit();
   $("#main").onclick = e => { const b = e.target.closest("[data-b]"); if (b) buttons[b.dataset.b][1](); };
   if (secs) timer = setTimeout(() => cur === s && buttons[0][1](), secs * 1000);
 }
@@ -108,13 +119,15 @@ async function film(s, limit, job) {
       for (;;) {
         if (cur !== s) throw STOP;
         if (performance.now() > end) throw new Error("We could not see a face clearly");
-        const W = still.canvas.width = v.videoWidth, H = still.canvas.height = v.videoHeight; still.drawImage(v, 0, 0);
+        // With the tablet held upright the picture arrives sideways; turn it so the face stands up
+        const r = turned(), vw = v.videoWidth, vh = v.videoHeight, W = still.canvas.width = r ? vh : vw, H = still.canvas.height = r ? vw : vh;
+        still.translate(W / 2, H / 2); still.rotate(r * Math.PI / 180); still.drawImage(v, -vw / 2, -vh / 2);
         const [f, g] = await F.faces(still.canvas, W, H);
         await wait(0); // lets the screen redraw and the buttons work
         if (cur !== s) throw STOP;
-        if (!f) hint("Put your face inside the oval");
+        if (!f) hint(r ? "Hold the tablet upright and put your face inside the oval" : "Put your face inside the oval");
         else if (g?.w > f.w * 0.6) hint("One person at a time, please", "warn");
-        else if (f.w < R.minFace * W / 640) hint("Come a little closer", "warn");
+        else if (f.w < R.minFace * Math.max(W, H) / 640) hint("Come a little closer", "warn");
         else if (!good(F.turn(f))) hint("Keep your face inside the oval", "good");
         else { hint("Keep your face inside the oval", "good"); return { d: await F.describe(still.canvas, f), live: check ? await F.real(still.canvas, f, W, H) : 0 }; }
       }
@@ -126,6 +139,7 @@ const numbers = d => Array.from(d, x => +x.toFixed(4));
 
 async function scan(kind, sh) {
   const s = screen("scan", camera(`<span class="st${kind === "in" ? "" : " navy"}">${label(kind)} · ${SHIFT[sh][0]}</span>`, ["Face found", "Turn your head", "Save the time"], `<button class="btn ghost" data-back>Cancel</button><button class="btn ghost" data-ask>Can't scan? Ask the owner</button>`));
+  s.upright = true; fit();
   $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); else if (e.target.closest("[data-ask]")) ask(kind); };
   step(0);
   try {
@@ -165,6 +179,7 @@ function consent({ id, name, until }) {
 }
 async function enroll(p) {
   const s = screen("enroll", camera(`<p class="muted">Adding ${esc(p.name)}</p>`, ["Look straight", "Look left", "Look right"], `<button class="btn ghost" data-back>Cancel</button>`));
+  s.upright = true; fit();
   $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); };
   try {
     const faces = await film(s, 60e3, async look => {
