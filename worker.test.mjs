@@ -202,6 +202,16 @@ assert.ok(!(await bk()).includes("n1"));
   assert.equal(await st("PUT", "faces/ana", cash, { faces: [face(2), near(2), near(2)] }), 403); // used up
   assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204);
   assert.equal(await st("PUT", "faces/bea", cash, { faces: [near(1), near(1), near(1)] }), 409); // Ana's face again
+  // Two people who look alike: the owner sees who it looked like and allows that one pair, only that pair
+  assert.equal((await get("faces", boss)).find(f => f.id === "bea").like, "ana"); assert.equal((await get("faces", boss)).find(f => f.id === "bea").at, undefined);
+  assert.equal(await st("POST", "faces/bea/ask", cash, { apart: "ana" }), 403); assert.equal(await st("POST", "faces/bea/ask", boss, { apart: "cy" }), 409);
+  const twin = near(1, 0.6); // like Ana, but not the same numbers
+  assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204); assert.equal(await st("PUT", "faces/bea", cash, { faces: [twin, twin, twin] }), 409); // a plain new try stays refused
+  assert.equal(await st("POST", "faces/bea/ask", boss, { apart: "ana" }), 204); assert.equal(await st("PUT", "faces/bea", cash, { faces: [twin, twin, twin] }), 204);
+  assert.equal((await get("faces", boss)).find(f => f.id === "bea").like, undefined);
+  assert.equal((await (await clock(cash, { act: "scan", kind: "in", face: twin, side: twin })).json()).id, "bea"); assert.equal(await st("POST", "clock", cash, { act: "undo", employee: "bea" }), 204);
+  assert.equal((await (await clock(cash, scan("in", 1))).json()).id, "ana"); assert.equal(await st("POST", "clock", cash, { act: "undo", employee: "ana" }), 204);
+  assert.equal(await st("DELETE", "faces/bea", boss), 204); assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204);
   at(`${D}T12:31:00+08:00`); assert.equal(await st("PUT", "faces/bea", cash, { faces: [face(2), near(2), near(2)] }), 403); // too late
   assert.equal(await st("POST", "faces/bea/ask", boss, {}), 204); assert.equal(await st("POST", "faces/bea/no", cash, {}), 204); // said no
   assert.equal((await get("pos", cash)).addFace, null);
