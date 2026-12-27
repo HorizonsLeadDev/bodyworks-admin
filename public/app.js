@@ -81,7 +81,11 @@ async function start() {
     $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}">${ic(k)}${l}</button>`).join("");
     $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) show(b.dataset.tab); };
     show(location.hash.slice(1) || "today");
-  } else show("pos");
+  } else {
+    show("pos");
+    // Gets the face scanner's files onto the tablet before anyone needs them. If it fails, Attendance gets them itself
+    setTimeout(() => import("./face.js").then(F => F.prefetch()).catch(() => {}), 5000);
+  }
 }
 function show(t) {
   // Changing tabs keeps the order being made: what is typed in its boxes is put back by posView

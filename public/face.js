@@ -4,14 +4,19 @@ import * as ort from "./face/v1/ort.wasm.min.mjs";
 import { unit } from "./match.js";
 
 const DIR = "/face/v1/", SIZE = 320;
+// The -64mb file is ONNX Runtime's own loader with one change: memory starts at 64 MB (max 128) instead of 16 MB (max 4 GB).
+// The models need about 40 MB. Growing to that failed on the shop tablet ("failed to allocate a buffer"), so ask for it at the start.
+const RUN = { mjs: DIR + "ort-wasm-simd-threaded-64mb.mjs", wasm: DIR + "ort-wasm-simd-threaded.wasm" }, MODELS = ["find.onnx", "know.onnx", "live.onnx"];
+// Downloads the 25 MB ahead of time, so the browser has it when someone scans. Starts nothing, so it uses no memory for long
+export const prefetch = async () => { for (const u of [RUN.mjs, RUN.wasm, ...MODELS.map(m => DIR + m)]) await (await fetch(u)).arrayBuffer(); };
 let find, know, live;
 export async function load(onStep = () => {}) {
-  ort.env.wasm.wasmPaths = DIR; ort.env.logLevel = "error";
+  ort.env.wasm.wasmPaths = RUN; ort.env.logLevel = "error";
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   const open = f => ort.InferenceSession.create(DIR + f, { executionProviders: ["wasm"] });
-  onStep(1); find ||= await open("find.onnx");
-  onStep(2); know ||= await open("know.onnx");
-  onStep(3); live ||= await open("live.onnx");
+  onStep(1); find ||= await open(MODELS[0]);
+  onStep(2); know ||= await open(MODELS[1]);
+  onStep(3); live ||= await open(MODELS[2]);
   return ort.env.wasm.numThreads;
 }
 

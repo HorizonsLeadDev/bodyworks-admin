@@ -6,3 +6,4 @@ know.onnx            SFace face recognizer (2021dec, int8), github.com/opencv/op
 live.onnx            MiniFAS photo and screen check (quantized), github.com/suriAI/face-antispoof-onnx, Apache 2.0
 
 MIT: opensource.org/license/mit. Apache 2.0: apache.org/licenses/LICENSE-2.0
+ort-wasm-simd-threaded-64mb.mjs is ONNX Runtime's ort-wasm-simd-threaded.mjs with only the memory size changed.
