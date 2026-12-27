@@ -10,7 +10,7 @@
 import { who, alike, unit, RULES } from "./public/match.js";
 
 // attendance: one doc per day, { day, names } = who came in. payouts: one per therapist per week, saved when Lola pays them.
-const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties", "attendance", "payouts"]);
+const OWNER_COLS = new Set(["services", "employees", "gifts", "expenses", "history", "penalties", "attendance", "payouts", "shifts"]);
 // Employee roles. Only therapists (stay-in, stay-out) show in the POS and earn commission.
 export const ROLES = ["in", "out", "cashier", "misc"];
 // Attendance is for therapists and receptionists (Marco, 2026-12-23)
@@ -49,6 +49,17 @@ export const businessDay = (now = Date.now()) => new Date(now + 2 * 3600e3).toIS
 export const isOff = (e, day) => isTherapist(e) && !!((e.off || []).includes(new Date(day + "T12:00:00Z").getUTCDay()) || (e.offDates || []).includes(day));
 // The spa closes at 2 AM Manila. Time Out is locked until then, and Time In is locked after it (Marco, 2026-12-23).
 export const closesAt = day => Date.parse(day + "T18:00:00Z");
+// Two shifts (Marco, 2026-12-27): early 12 noon to 9 PM, late 5 PM to 2 AM. Time Out opens when the person's shift ends.
+// The owner sets them per week: shifts docs, id = that Monday, { set: { [employee id]: 7 x "early" | "late", Monday first } }.
+// A week nobody set copies the last week that was set, and nothing set means late, the only rule before.
+// On the POS each person taps their shift's Time In (Marco); that choice is kept on the day (clock.shift) and decides their Time Out.
+export const EARLY_OUT = day => Date.parse(day + "T13:00:00Z"); // 9 PM Manila
+const mondayOf = day => { const t = Date.parse(day + "T12:00:00Z"); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+export const shiftOf = (shifts, emp, day) => {
+  const mon = mondayOf(day), w = shifts.filter(s => s.id <= mon && s.set?.[emp]).sort((a, b) => a.id < b.id ? 1 : -1)[0];
+  return w?.set[emp][(new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7] === "early" ? "early" : "late";
+};
+const outAt = (shift, day) => shift === "early" ? EARLY_OUT(day) : closesAt(day);
 // "HH:MM" on a business day: before 6 AM is still that day's night. Null when it is not a time.
 const timeOn = (day, t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? new Date(Date.parse(`${day}T${t}:00+08:00`) + (t < "06:00" ? 864e5 : 0)).toISOString() : null;
 // How long a service takes, for "Busy until" on the POS. The owner can set minutes per service in Settings.
@@ -121,7 +132,7 @@ async function api(req, env, me, col, id, sub, url) {
   // POS data for both roles: what can be sold, who can do it, and today's sales (without commissions)
   if (col === "pos" && method === "GET") {
     const day = businessDay(), ahead = await byDay(env, "reservations", day, "9999-12-31");
-    const employees = await all(env, "employees"), times = await byDay(env, "clock", day, day), add = await get(env, "settings", "addface");
+    const employees = await all(env, "employees"), shifts = await all(env, "shifts"), times = await byDay(env, "clock", day, day), add = await get(env, "settings", "addface");
     return json({
       day,
       services: (await all(env, "services")).filter(s => s.active !== false).map(s => ({ id: s.id, name: s.name, price: s.price, group: s.group || "", mins: minsOf(s), ext30: ext30Of(s) })),
@@ -129,8 +140,9 @@ async function api(req, env, me, col, id, sub, url) {
       open: (await all(env, "open")).sort((a, b) => a.start < b.start ? -1 : 1),
       therapists: employees.filter(isTherapist).map(t => ({ id: t.id, name: t.name })),
       // Attendance: who can time in, and their times today. closed: the spa is closed, so Time Out is open.
-      staff: employees.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id); return { id: e.id, name: e.name, job: e.role === "cashier" ? "Receptionist" : "Therapist", in: c?.in?.at || "", out: c?.out?.at || "", off: isOff(e, day), ask: Object.keys(c?.ask || {}) }; }).sort((a, b) => a.name.localeCompare(b.name)),
+      staff: employees.filter(clocksIn).map(e => { const c = times.find(c => c.emp === e.id); return { id: e.id, name: e.name, job: e.role === "cashier" ? "Receptionist" : "Therapist", in: c?.in?.at || "", out: c?.out?.at || "", shift: c?.shift || shiftOf(shifts, e.id, day), plan: shiftOf(shifts, e.id, day), off: isOff(e, day), ask: Object.keys(c?.ask || {}) }; }).sort((a, b) => a.name.localeCompare(b.name)),
       closed: Date.now() >= closesAt(day),
+      outOpen: Date.now() >= EARLY_OUT(day), // the early shift can time out from 9 PM, the late shift from 2 AM (checked per person)
       addFace: add?.until > Date.now() ? { id: add.emp, name: add.name, until: add.until } : null,
       sales: (await byDay(env, "sales", day, day)).map(cashierSale).sort((a, b) => a.at < b.at ? 1 : -1),
       reservations: ahead.filter(r => r.day === day),
@@ -248,20 +260,24 @@ async function api(req, env, me, col, id, sub, url) {
   if (col === "clock" && method === "POST" && !id) {
     const d = await body(), kind = d.kind === "out" ? "out" : "in", now = Date.now(), at = new Date(now).toISOString(), day = businessDay(now), closed = now >= closesAt(day);
     const open = async emp => { const key = `${day}_${emp.id}`; return [key, await get(env, "clock", key) || { day, emp: emp.id, name: emp.name }]; };
+    const pick = ["early", "late"].includes(d.shift) ? d.shift : "";
     if (d.act === "scan") {
-      if (kind === "out" && !closed) return fail("Time Out opens at 2:00 AM, when the spa closes", 403);
+      if (kind === "out" && now < outAt(pick || "early", day)) return fail(`Time Out opens at ${pick === "late" ? "2:00 AM" : "9:00 PM"}`, 403);
       if (kind === "in" && closed) return fail("The spa is closed, so the owner has to approve a Time In now", 403);
       if (!isFace(d.face) || !isFace(d.side)) return fail("Bad document", 400);
       const face = unit(d.face), m = await matchFace(face);
       if (alike(face, unit(d.side)) < 0.3) return fail("The face changed during the scan", 409);
       if (!m.sure) return fail("We could not tell who you are", 404);
-      const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name };
+      const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name }, shift = c.shift || shiftOf(await all(env, "shifts"), m.person.id, day);
+      if (kind === "out" && !(c.out && c.out.how !== "face") && pick && pick !== shift) return fail(`${m.person.name}, you timed in on the ${shift} shift. Tap Time Out under ${shift === "early" ? "Early" : "Late"} shift.`, 409);
+      if (kind === "out" && now < outAt(shift, day)) return fail(`${m.person.name}, the ${shift} shift ends at ${shift === "early" ? "9:00 PM" : "2:00 AM"}. To leave early, tap Ask the owner.`, 403);
       // First in, last out. What the owner set or approved is never changed by a scan.
       if (kind === "in" && c.in) return json({ ...mine, at: c.in.at, already: true });
       if (kind === "in" && isOff(m.person.emp, day)) return fail(`${m.person.name}, today is your day off. If you are working today, ask the owner.`, 403);
       if (kind === "out" && c.out && c.out.how !== "face") return json({ ...mine, at: c.out.at, in: c.in?.at, already: true });
       if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today`, 409);
-      c.undo = { kind, at: now, was: c[kind] };
+      c.undo = { kind, at: now, was: c[kind], shift: c.shift || "" };
+      if (kind === "in" && pick) c.shift = pick;
       c[kind] = { at, how: "face", score: +m.score.toFixed(3), live: +(+d.live || 0).toFixed(3) };
       if (kind === "out" && c.ask) delete c.ask.out; // asked to leave early but stayed: the real Time Out counts
       await put(env, "clock", key, c);
@@ -273,7 +289,7 @@ async function api(req, env, me, col, id, sub, url) {
     // "Not me": takes the scan back within a minute, and the owner sees that it happened
     if (d.act === "undo") {
       if (!c.undo || now - c.undo.at > 60e3) return fail("Too late to take it back. Tell the owner.", 409);
-      change(c, c.undo.kind, c.undo.was, "Not me", "pos"); delete c.undo;
+      change(c, c.undo.kind, c.undo.was, "Not me", "pos"); if (c.undo.shift) c.shift = c.undo.shift; else if (c.undo.kind === "in") delete c.shift; delete c.undo;
       await put(env, "clock", key, c); return ok();
     }
     // The scan didn't work, or leaving early: the time waits for the owner
@@ -282,7 +298,7 @@ async function api(req, env, me, col, id, sub, url) {
       if (kind === "out" && !c.in && !c.ask?.in) return fail(`${emp.name} has no Time In today`, 409);
       if (kind === "out" && c.out) return fail(`${emp.name} is already out`, 409);
       if (kind === "in" && c.ask?.in) return json({ at: c.ask.in }); // first in
-      c.ask = { ...c.ask, [kind]: at };
+      c.ask = { ...c.ask, [kind]: at }; if (kind === "in" && pick) c.shift = pick;
       await put(env, "clock", key, c); return json({ at }, 201);
     }
     return fail("Bad document", 400);
@@ -394,7 +410,7 @@ async function api(req, env, me, col, id, sub, url) {
   }
   if (col === "backup" && method === "GET") {
     const out = {}; // no faces: they stay in the database, and adding one again takes a minute
-    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "clock", "payouts", "cancelled", "reservations"]) out[c] = await all(env, c);
+    for (const c of ["services", "employees", "gifts", "sales", "expenses", "penalties", "history", "attendance", "clock", "payouts", "cancelled", "reservations", "shifts"]) out[c] = await all(env, c);
     return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="bodyworks-backup-${businessDay()}.json"` } });
   }
   return fail("Not found", 404);

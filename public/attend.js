@@ -4,7 +4,8 @@
 import * as F from "./face.js";
 import { RULES as R, alike, average } from "./match.js";
 
-const LIMIT = 20e3, OPENS = "2:00 AM";
+const LIMIT = 20e3;
+const SHIFT = { early: ["Early shift", "12 noon to 9 PM", "9:00 PM"], late: ["Late shift", "5 PM to 2 AM", "2:00 AM"] }; // name, hours, when Time Out opens
 const I = {
   in: '<path d="M14 4h5v16h-5M3 12h11M10 8l4 4-4 4"/>', out: '<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>', check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
@@ -28,18 +29,21 @@ export async function home() {
   load().catch(() => {}); // gets the face models ready while people read the screen; a failure shows when they scan
   if (pos.addFace && pos.addFace.until !== later) return consent(pos.addFace);
   const now = pos.staff.filter(p => p.in && !p.out).sort((a, b) => a.in < b.in ? -1 : 1), c = pos.closed;
-  const big = (k, open, sub) => `<button class="attb ${open ? k : "shut"}" data-t="${k}">${ic(open ? k : "lock")}<b>${label(k)}</b><span>${sub}</span></button>`;
-  screen("home", `<div class="posgrid attg"><section class="posleft attl"><h2>Attendance</h2><p class="muted">${c ? "The spa is closed. Tap Time Out, then look at the camera." : "Tap one, then look at the camera."}</p>
-    <div class="attbs">${big("in", !c, c ? "The spa is closed" : "Starting work")}${big("out", c, c ? "Going home" : `Opens at ${OPENS}, when the spa closes`)}</div>
+  // One column per shift, each with its own Time In and Time Out (Marco): Time Out opens when that shift ends
+  const outOpen = { early: pos.outOpen, late: c };
+  const big = (k, sh, open, sub) => `<button class="attb ${open ? k : "shut"}" data-t="${k}" data-s="${sh}" aria-label="${label(k)}, ${SHIFT[sh][0]}">${ic(open ? k : "lock")}<b>${label(k)}</b><span>${sub}</span></button>`;
+  const col = sh => `<div class="attsh ${sh}"><h3>${SHIFT[sh][0]}<small>${SHIFT[sh][1]}</small></h3><div class="attbs">${big("in", sh, !c, c ? "The spa is closed" : "Starting work")}${big("out", sh, outOpen[sh], outOpen[sh] ? "Going home" : `Opens at ${SHIFT[sh][2]}`)}</div></div>`;
+  screen("home", `<div class="posgrid attg"><section class="posleft attl"><h2>Attendance</h2><p class="muted">Tap your shift's button, then look at the camera.</p>
+    <div class="attcols">${col("early")}${col("late")}</div>
     <div class="grow"></div><button class="btn ghost" data-ask="${c ? "out" : "in"}">Can't scan? Ask the owner</button></section>
     <aside class="panel" aria-label="In now"><div class="phead"><h2>In now (${now.length})</h2></div>
-      ${now.length ? `<ul class="list">${now.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><small class="muted">${p.job}</small></div><span class="n">${clock(p.in)}</span></li>`).join("")}</ul>` : `<p class="muted">Nobody has timed in yet.</p>`}
+      ${now.length ? `<ul class="list">${now.map(p => `<li><div class="grow"><b>${esc(p.name)}</b><br><small class="muted">${p.job} · ${SHIFT[p.shift]?.[0] || ""}</small></div><span class="n">${clock(p.in)}</span></li>`).join("")}</ul>` : `<p class="muted">Nobody has timed in yet.</p>`}
       <div class="grow"></div>${pos.addFace ? `<button class="btn ghost" data-add>Add ${esc(pos.addFace.name)}'s face</button>` : ""}${kept ? `<p class="attn">There is an unfinished order in New sale. It is kept while you are here.</p>` : ""}</aside></div>`);
   $("#main").onclick = e => {
     const b = e.target.closest("[data-t]"), a = e.target.closest("[data-ask]");
     if (a) return ask(a.dataset.ask);
     if (e.target.closest("[data-add]")) return consent(pos.addFace);
-    if (b) (b.dataset.t === "out") === pos.closed ? scan(b.dataset.t) : locked(b.dataset.t);
+    if (b) (b.dataset.t === "out" ? outOpen[b.dataset.s] : !c) ? scan(b.dataset.t, b.dataset.s) : locked(b.dataset.t, b.dataset.s);
   };
 }
 
@@ -50,8 +54,8 @@ function message(icon, tone, title, line, small, buttons, secs) {
   $("#main").onclick = e => { const b = e.target.closest("[data-b]"); if (b) buttons[b.dataset.b][1](); };
   if (secs) timer = setTimeout(() => cur === s && buttons[0][1](), secs * 1000);
 }
-const locked = kind => kind === "out"
-  ? message("lock", "navy", `Time Out opens at ${OPENS}`, "", "The spa is still open.", [["Back", home]])
+const locked = (kind, sh) => kind === "out"
+  ? message("lock", "navy", `${SHIFT[sh][0]}: Time Out opens at ${SHIFT[sh][2]}`, "", "To leave early, ask the owner.", [["Back", home], ["Ask the owner", () => ask("out"), "ghost"]])
   : message("lock", "navy", "The spa is closed", "", "Time In opens again at 6:00 AM. If you started work already, the owner has to approve your time.", [["Back", home], ["Ask the owner", () => ask("in"), "ghost"]]);
 
 // ---------- Ask the owner: tap your name, and the time waits for her ----------
@@ -116,8 +120,8 @@ async function film(s, limit, job) {
 const trouble = e => e.name === "NotAllowedError" ? "The camera is blocked on this tablet." : e.name === "NotFoundError" ? "This device has no camera." : e.name === "NotReadableError" ? "Another app is using the camera." : plain(e);
 const numbers = d => Array.from(d, x => +x.toFixed(4));
 
-async function scan(kind) {
-  const s = screen("scan", camera(`<span class="st${kind === "in" ? "" : " navy"}">${label(kind)}</span>`, ["Face found", "Turn your head", "Save the time"], `<button class="btn ghost" data-back>Cancel</button><button class="btn ghost" data-ask>Can't scan? Ask the owner</button>`));
+async function scan(kind, sh) {
+  const s = screen("scan", camera(`<span class="st${kind === "in" ? "" : " navy"}">${label(kind)} · ${SHIFT[sh][0]}</span>`, ["Face found", "Turn your head", "Save the time"], `<button class="btn ghost" data-back>Cancel</button><button class="btn ghost" data-ask>Can't scan? Ask the owner</button>`));
   $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); else if (e.target.closest("[data-ask]")) ask(kind); };
   step(0);
   try {
@@ -128,7 +132,7 @@ async function scan(kind) {
       return { face: average(l.map(x => x.d)), side: side.d, live: l.map(x => x.live).sort((a, b) => a - b)[2] }; // the photo check only scores, it refuses nobody
     });
     step(2); $("#say").textContent = "Saving…";
-    const r = await api("POST", "clock", { act: "scan", kind, face: numbers(got.face), side: numbers(got.side), live: got.live });
+    const r = await api("POST", "clock", { act: "scan", kind, shift: sh, face: numbers(got.face), side: numbers(got.side), live: got.live });
     if (cur !== s) return;
     const mins = r.in ? Math.floor((Date.parse(r.at) - Date.parse(r.in)) / 6e4) : 0;
     const small = kind === "in" ? "Have a good shift." : r.in ? `In since ${clock(r.in)}. That is ${Math.floor(mins / 60)} hours ${mins % 60} minutes.` : "Your Time In is still waiting for the owner.";
@@ -139,7 +143,7 @@ async function scan(kind) {
     }, "danger"]], 8);
   } catch (e) {
     if (e === STOP || cur !== s) return;
-    message("face", "amber", "That did not work", "", trouble(e), [["Try again", () => scan(kind)], ["Ask the owner", () => ask(kind), "ghost"], ["Back", home, "ghost"]]);
+    message("face", "amber", "That did not work", "", trouble(e), [["Try again", () => scan(kind, sh)], ["Ask the owner", () => ask(kind), "ghost"], ["Back", home, "ghost"]]);
   }
 }
 
