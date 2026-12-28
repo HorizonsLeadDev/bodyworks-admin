@@ -60,6 +60,9 @@ export function turn({ pts: [r, l, n] }) {
   return ((n[0] - (r[0] + l[0]) / 2) * dx + (n[1] - (r[1] + l[1]) / 2) * dy) / d2;
 }
 
+// How far the head (or the tablet) is tilted, in degrees. The model sees only part of it: about 4 when it is really 20
+export const tilt = ({ pts: [r, l] }) => Math.atan2(l[1] - r[1], l[0] - r[0]) * 180 / Math.PI;
+
 // The 128 numbers that describe a face, scaled to length 1
 const SPOTS = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
 export async function describe(src, f) {

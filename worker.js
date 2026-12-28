@@ -266,16 +266,16 @@ async function api(req, env, me, col, id, sub, url) {
       if (kind === "in" && closed) return fail("The spa is closed, so the owner has to approve a Time In now", 403);
       if (!isFace(d.face) || !isFace(d.side)) return fail("Bad document", 400);
       const face = unit(d.face), m = await matchFace(face);
-      if (alike(face, unit(d.side)) < 0.3) return fail("The face changed during the scan", 409);
+      // 404 means: look again. The turned face has to fit too: the one just seen, or this person's saved ones, which include turned ones
       if (!m.sure) return fail("We could not tell who you are", 404);
+      if (Math.max(...[face, ...m.person.faces].map(f => alike(f, unit(d.side)))) < 0.3) return fail("The face changed during the scan", 404);
       const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name }, shift = c.shift || shiftOf(await all(env, "shifts"), m.person.id, day);
-      if (kind === "out" && !(c.out && c.out.how !== "face") && pick && pick !== shift) return fail(`${m.person.name}, you timed in on the ${shift} shift. Tap Time Out under ${shift === "early" ? "Early" : "Late"} shift.`, 409);
       if (kind === "out" && now < outAt(shift, day)) return fail(`${m.person.name}, the ${shift} shift ends at ${shift === "early" ? "9:00 PM" : "2:00 AM"}. To leave early, tap Ask the owner.`, 403);
       // First in, last out. What the owner set or approved is never changed by a scan.
       if (kind === "in" && c.in) return json({ ...mine, at: c.in.at, already: true });
       if (kind === "in" && isOff(m.person.emp, day)) return fail(`${m.person.name}, today is your day off. If you are working today, ask the owner.`, 403);
       if (kind === "out" && c.out && c.out.how !== "face") return json({ ...mine, at: c.out.at, in: c.in?.at, already: true });
-      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today`, 409);
+      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today. Ask the owner to add your times.`, 409);
       c.undo = { kind, at: now, was: c[kind], shift: c.shift || "" };
       if (kind === "in" && pick) c.shift = pick;
       c[kind] = { at, how: "face", score: +m.score.toFixed(3), live: +(+d.live || 0).toFixed(3) };

@@ -4,7 +4,7 @@
 import * as F from "./face.js";
 import { RULES as R, alike, average } from "./match.js";
 
-const LIMIT = 20e3;
+const LIMIT = 45e3; // for up to four looks; Cancel and Ask the owner stay on the screen
 const SHIFT = { early: ["Early shift", "12 noon to 9 PM", "9:00 PM"], late: ["Late shift", "5 PM to 2 AM", "2:00 AM"] }; // name, hours, when Time Out opens
 const I = {
   in: '<path d="M14 4h5v16h-5M3 12h11M10 8l4 4-4 4"/>', out: '<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',
@@ -19,7 +19,10 @@ let cur, timer, models, last = Promise.resolve();
 const screen = (name, html) => { clearTimeout(timer); const s = cur = { name }; $("#main").innerHTML = html; $("#main").scrollTop = 0; return s; };
 // The tablet stays sideways in the kiosk app, but people hold it upright to scan (Marco). So on a sideways touch screen the camera
 // screens are drawn turned: how many degrees, so that the top is the tablet's own top (90 to the left when it does not say).
-const turned = () => innerWidth > innerHeight && innerWidth >= 900 && matchMedia("(pointer:coarse)").matches ? (window.screen.orientation?.angle % 180 ? -window.screen.orientation.angle : -90) : 0;
+// `held` is how the camera last saw them hold it, so the words are the right way up whichever way that is.
+let held = null;
+const sideways = () => innerWidth > innerHeight && innerWidth >= 900 && matchMedia("(pointer:coarse)").matches;
+const turned = () => !sideways() ? 0 : held ?? (window.screen.orientation?.angle % 180 ? -window.screen.orientation.angle : -90);
 const fit = () => {
   if (!cur?.upright) return;
   const el = $("#main").firstElementChild, r = turned();
@@ -93,11 +96,36 @@ const plain = e => e.name === "TypeError" ? "No internet, so nothing was saved. 
 const STOP = Symbol();
 const wait = t => new Promise(r => setTimeout(r, t));
 const still = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-const straight = t => Math.abs(t) < R.straight, left = t => t > R.turn, right = t => t < -R.turn;
+const straight = t => Math.abs(t) < R.straight;
 const hint = (t, tone = "") => { $("#hint").textContent = t; $(".attcam").className = "attcam " + tone; };
 const camera = (head, steps, foot) => `<div class="attscan"><div class="attcam"><video id="v" playsinline muted></video><i></i><p id="hint">Getting ready…</p></div>
   <section class="attl">${head}<h2 id="say" role="status">Look straight at the camera</h2><ul class="atts">${steps.map(t => `<li>${ic("face")}${t}</li>`).join("")}</ul><div class="grow"></div><div class="btns">${foot}</div></section></div>`;
 const step = n => document.querySelectorAll(".atts li").forEach((li, i) => { li.className = i < n ? "ok" : i === n ? "on" : ""; if (i < n) li.querySelector("svg").innerHTML = I.check; });
+
+// Draws the camera picture turned by `deg` and finds the faces in it
+async function find(v, deg) {
+  const vw = v.videoWidth, vh = v.videoHeight, side = Math.round(deg / 90) % 2, W = still.canvas.width = side ? vh : vw, H = still.canvas.height = side ? vw : vh;
+  still.translate(W / 2, H / 2); still.rotate(deg * Math.PI / 180); still.drawImage(v, -vw / 2, -vh / 2);
+  const [f, g] = await F.faces(still.canvas, W, H);
+  return { f, g, W, H, deg };
+}
+// Finding is quick, describing is slow and goes wrong on a tilted face (20 degrees costs a quarter of the match, 30 most of it).
+// So first turn the picture until the face stands up: try the four ways to hold the tablet, then correct the tilt bit by bit.
+let up = 0; // degrees that made the last face stand up
+async function upright(v) {
+  let s = await find(v, up), now = s; // now: the picture on the canvas
+  if (!(s.f?.score > 0.85)) { // a sideways face can look like a poor upright one, so the surest of the four wins
+    const quarter = Math.round(up / 90) * 90;
+    for (const q of [0, 90, 180, 270]) { const o = now = await find(v, quarter + q); if ((o.f?.score || 0) > (s.f?.score || 0)) s = o; }
+  }
+  for (let i = 0; i < 4 && s.f && Math.abs(F.tilt(s.f)) > 2.5; i++) {
+    const o = now = await find(v, s.deg - Math.max(-12, Math.min(12, F.tilt(s.f) * 2.5)));
+    if (!o.f || o.f.score < s.f.score - 0.05) break;
+    s = o;
+  }
+  up = s.f ? s.deg % 360 : Math.round(up / 90) * 90;
+  return s.f && now !== s ? find(v, up) : s; // the canvas has to hold the picture that was chosen
+}
 
 // Opens the camera for `job(look)` and always closes it again. look(ask, good, check) waits for a face that fits and describes it
 async function film(s, limit, job) {
@@ -110,26 +138,27 @@ async function film(s, limit, job) {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     if (cur !== s) throw STOP;
     const v = $("#v"); v.srcObject = stream; await v.play();
-    hint("Getting the face scanner ready. The first time can take a minute.");
-    await load();
+    const slow = setTimeout(() => cur === s && hint("Getting the face scanner ready. The first time can take a minute."), 600);
+    try { await load(); } finally { clearTimeout(slow); }
     if (cur !== s) throw STOP;
-    const end = performance.now() + limit;
+    const end = performance.now() + limit; up = turned(); let seen = 0;
     return await job(async (ask, good, check) => {
       if (cur === s) $("#say").textContent = ask;
       for (;;) {
         if (cur !== s) throw STOP;
         if (performance.now() > end) throw new Error("We could not see a face clearly");
-        // With the tablet held upright the picture arrives sideways; turn it so the face stands up
-        const r = turned(), vw = v.videoWidth, vh = v.videoHeight, W = still.canvas.width = r ? vh : vw, H = still.canvas.height = r ? vw : vh;
-        still.translate(W / 2, H / 2); still.rotate(r * Math.PI / 180); still.drawImage(v, -vw / 2, -vh / 2);
-        const [f, g] = await F.faces(still.canvas, W, H);
+        const { f, g, W, H, deg } = await upright(v);
         await wait(0); // lets the screen redraw and the buttons work
         if (cur !== s) throw STOP;
-        if (!f) hint(r ? "Hold the tablet upright and put your face inside the oval" : "Put your face inside the oval");
+        // They hold the tablet another way than the words are drawn: turn the words to them
+        const way = -(((-Math.round(deg / 90) * 90) % 360 + 360) % 360);
+        seen = f && way !== -180 && way !== turned() && sideways() ? seen + 1 : 0;
+        if (seen === 2) { held = way; seen = 0; fit(); }
+        if (!f) hint("Put your face inside the oval");
         else if (g?.w > f.w * 0.6) hint("One person at a time, please", "warn");
         else if (f.w < R.minFace * Math.max(W, H) / 640) hint("Come a little closer", "warn");
         else if (!good(F.turn(f))) hint("Keep your face inside the oval", "good");
-        else { hint("Keep your face inside the oval", "good"); return { d: await F.describe(still.canvas, f), live: check ? await F.real(still.canvas, f, W, H) : 0 }; }
+        else { hint("Keep your face inside the oval", "good"); return { t: F.turn(f), d: await F.describe(still.canvas, f), live: check ? await F.real(still.canvas, f, W, H) : 0 }; }
       }
     });
   } finally { stream?.getTracks().forEach(t => t.stop()); free(); }
@@ -139,29 +168,34 @@ const numbers = d => Array.from(d, x => +x.toFixed(4));
 
 async function scan(kind, sh) {
   const s = screen("scan", camera(`<span class="st${kind === "in" ? "" : " navy"}">${label(kind)} · ${SHIFT[sh][0]}</span>`, ["Face found", "Turn your head", "Save the time"], `<button class="btn ghost" data-back>Cancel</button><button class="btn ghost" data-ask>Can't scan? Ask the owner</button>`));
-  s.upright = true; fit();
+  s.upright = true; fit(); let live;
   $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); else if (e.target.closest("[data-ask]")) ask(kind); };
-  step(0);
   try {
-    const got = await film(s, LIMIT, async look => {
-      const l = []; for (let i = 0; i < 5; i++) l.push(await look("Look straight at the camera", straight, true));
-      step(1); // which side is random, so a video made earlier does not fit
-      const toLeft = Math.random() < 0.5, side = await look(`Turn your head a little to your ${toLeft ? "left" : "right"}`, toLeft ? left : right);
-      return { face: average(l.map(x => x.d)), side: side.d, live: l.map(x => x.live).sort((a, b) => a - b)[2] }; // the photo check only scores, it refuses nobody
+    // Not sure who it is? Look again by itself, a little longer each time, and only then give up
+    const r = await film(s, LIMIT, async look => {
+      for (let go = 0; ; go++) {
+        step(0);
+        const l = []; for (let i = 0; i < 2 + go; i++) l.push(await look(go ? "Checking again. Look at the camera" : "Look at the camera", straight, !go && !i)); // the photo check only scores, it refuses nobody
+        step(1); const from = l.reduce((n, x) => n + x.t, 0) / l.length;
+        const side = await look("Turn your head a little", t => Math.abs(t - from) > R.turn); // either way
+        step(2); $("#say").textContent = "One moment…"; hint("", "good");
+        live ??= l[0].live;
+        try { return await api("POST", "clock", { act: "scan", kind, shift: sh, face: numbers(average(l.map(x => x.d))), side: numbers(side.d), live }); }
+        catch (e) { if (e.status !== 404 || go === 3) throw e; }
+      }
     });
-    step(2); $("#say").textContent = "Saving…";
-    const r = await api("POST", "clock", { act: "scan", kind, shift: sh, face: numbers(got.face), side: numbers(got.side), live: got.live });
     if (cur !== s) return;
     const mins = r.in ? Math.floor((Date.parse(r.at) - Date.parse(r.in)) / 6e4) : 0;
     const small = kind === "in" ? "Have a good shift." : r.in ? `In since ${clock(r.in)}. That is ${Math.floor(mins / 60)} hours ${mins % 60} minutes.` : "Your Time In is still waiting for the owner.";
-    message("check", kind === "in" ? "green" : "navy", r.name, `${r.already ? "Already timed" : "Timed"} ${kind} at ${clock(r.at)}`, small, [["Done", home], ["Not me", async () => {
+    message("check", kind === "in" ? "green" : "navy", r.name, `${r.already ? "Already timed" : "Timed"} ${kind} at ${clock(r.at)}`, small, [["Done", home], ["Next person", () => scan(kind, sh), "ghost"], ["Not me", async () => {
       clearTimeout(timer); const m = cur;
       try { if (!r.already) await api("POST", "clock", { act: "undo", employee: r.id }); if (cur === m && await refetch()) ask(kind); }
       catch (e) { if (cur === m) message("clock", "amber", "Not taken back", "", plain(e), [["Done", home]]); }
     }, "danger"]], 8);
   } catch (e) {
     if (e === STOP || cur !== s) return;
-    message("face", "amber", "That did not work", "", trouble(e), [["Try again", () => scan(kind, sh)], ["Ask the owner", () => ask(kind), "ghost"], ["Back", home, "ghost"]]);
+    if (e.status && e.status !== 404) return message("clock", "amber", `${label(kind)} not saved`, "", e.message, [["Back", home], ["Ask the owner", () => ask(kind), "ghost"]]); // knew the person; scanning again won't help
+    message("face", "amber", e.status ? "We could not tell who you are" : "That did not work", "", e.status ? "Face the light and hold the tablet straight in front of you, or ask the owner to approve your time." : trouble(e), [["Try again", () => scan(kind, sh)], ["Ask the owner", () => ask(kind), "ghost"], ["Back", home, "ghost"]]);
   }
 }
 
@@ -183,9 +217,9 @@ async function enroll(p) {
   $("#main").onclick = e => { if (e.target.closest("[data-back]")) home(); };
   try {
     const faces = await film(s, 60e3, async look => {
-      const l = [];
-      for (const [i, ask, good, n] of [[0, "Look straight at the camera", straight, 3], [1, "Now look a little to your left", left, 2], [2, "Now look a little to your right", right, 2]]) {
-        step(i); for (let k = 0; k < n; k++) l.push((await look(ask, good)).d);
+      const l = []; let from = 0; // turned compared with how they looked at the camera first
+      for (const [i, ask, good, n] of [[0, "Look at the camera", straight, 3], [1, "Now look a little to your left", t => t - from > R.turn, 2], [2, "Now look a little to your right", t => from - t > R.turn, 2]]) {
+        step(i); for (let k = 0; k < n; k++) { const x = await look(ask, good); l.push(x.d); if (!i) from += x.t / 3; }
       }
       if (l.some(d => alike(d, l[0]) < 0.3)) throw new Error("The face changed. One person only, please.");
       return [average(l.slice(0, 3)), ...l];

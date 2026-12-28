@@ -1,4 +1,5 @@
 import worker, { businessDay, commission, pay, ext30Of, shiftOf } from "./worker.js";
+import { who } from "./public/match.js";
 // Extra 30 minutes follow each service's own rate (Marco's price list)
 assert.deepEqual([{ name: "Swedish massage", price: 500, mins: 60 }, { name: "Aromatherapy massage", price: 550, mins: 60 }, { name: "Ventosa massage", price: 1000, mins: 90 }, { name: "BodyWorks foot treatment", price: 750, mins: 90 }, { name: "Swedish massage", price: 500, mins: 60, ext30: 0 }].map(ext30Of), [250, 275, 350, 250, 0]);
 import assert from "node:assert";
@@ -181,6 +182,9 @@ assert.equal(await st("POST", "reservations/n1/cancel", boss, {}), 204);
 assert.ok(!(await bk()).includes("n1"));
 // ---------- Attendance ----------
 {
+  // Who is it: a weak match counts only when it is far ahead of the next person
+  const v = (x, y = 0) => [x, y, Math.sqrt(1 - x * x - y * y)], ask = (x, y) => who([1, 0, 0], [{ faces: [v(x)] }, { faces: [v(y)] }]).sure;
+  assert.deepEqual([ask(0.45, 0.39), ask(0.45, 0.42), ask(0.38, 0.2), ask(0.38, 0.3), ask(0.35, 0)], [true, false, true, false, false]);
   const realNow = Date.now, at = iso => { Date.now = () => Date.parse(iso); }; // Manila is +08:00
   const D = "2027-02-10", E = "2027-02-11"; // two business days; sessions last 60 days, so still signed in
   const face = n => Array.from({ length: 128 }, (_, i) => Math.sin((i + 1) * (n + 1) * 1.7)); // made-up faces that don't resemble each other
@@ -228,7 +232,7 @@ assert.ok(!(await bk()).includes("n1"));
   at(`${D}T13:00:00+08:00`);
   assert.deepEqual((await (await clock(cash, scan("in", 1))).json()), { id: "ana", name: "Ana", at: `${D}T04:31:00.000Z`, already: true }); // first in
   assert.equal(await code(cash, scan("in", 9)), 404); // a stranger
-  assert.equal(await code(cash, scan("in", 2, near(3))), 409); // the face changed between the two looks
+  assert.equal(await code(cash, scan("in", 2, near(3))), 404); // the face changed between the two looks
   assert.equal(await code(cash, { ...scan("in", 2), face: "x" }), 400);
   assert.equal(await code(cash, { act: "in", employee: "bea" }), 400);
   // "Not me" within a minute takes it back and stays on record
@@ -278,7 +282,7 @@ assert.ok(!(await bk()).includes("n1"));
   assert.equal(await code(cash, scan("in", 3)), 403); assert.equal((await get("pos", cash)).closed, true);
   assert.equal(await code(cash, scan("out", 3)), 409); // Cy never timed in
   assert.equal(await code(cash, scan("out", 1)), 201);
-  at(`${E}T02:10:00+08:00`); assert.equal(await code(cash, scan("out", 1)), 201); // last out
+  at(`${E}T02:10:00+08:00`); assert.equal(await code(cash, { ...scan("out", 1), shift: "early" }), 201); // last out; tapping the other shift's button is fine once their own shift is over
   assert.equal((await docs()).Ana.out.at, `${D}T18:10:00.000Z`);
   assert.equal(await allowance(D), 150); // no customer that day, a correct Time In and Time Out
   // Not doubled by the owner's own mark, and a stay-in therapist gets none

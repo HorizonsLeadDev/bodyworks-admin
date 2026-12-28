@@ -52,7 +52,7 @@ async function api(method, path, body) {
   const r = await fetch("/api/" + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body && JSON.stringify(body) });
   const v = r.headers.get("x-version"); if (v) { version ||= v; stale = v !== version; }
   if (r.status === 401 && path !== "login") { login(); throw new Error("Please sign in again"); }
-  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  if (!r.ok) throw Object.assign(new Error((await r.text()) || r.statusText), { status: r.status });
   return r.status === 204 ? null : r.json();
 }
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || crypto.randomUUID();
@@ -698,7 +698,7 @@ async function fixView() {
       <p class="ask-sub">Why?</p><div class="chk" role="group" aria-label="Why">${WHY.map(w => `<button type="button" data-why="${w}" aria-pressed="false">${w}</button>`).join("")}</div>
       <p class="msg err" id="ferr" role="alert" style="margin-top:12px"></p><button class="btn huge">Save</button></form>
     <section class="card"><h2>Changes to this day</h2>${c.log?.length ? `<ul class="list">${c.log.map(l => `<li><div class="grow"><b>Time ${l.kind}: ${from(l.from)} to ${from(l.to)}</b><br><span class="muted">${esc(l.why)} · ${fmt(l.at.slice(0, 10), { month: "short", day: "numeric" })}, ${clock(l.at)}${l.by === "pos" ? " · on the POS" : ""}</span></div></li>`).join("")}</ul>` : `<p class="muted">Nothing changed yet. Every change is listed here with the old time, the new time and the reason.</p>`}
-      ${seen.length ? `<p class="muted small">Face match ${seen.map(x => Math.round(x.score * 100)).join(" and ")} (42 or more counts as the same person). Photo check ${seen.map(x => Math.round(x.live * 100)).join(" and ")} out of 100. The photo check is only a hint.</p>` : ""}</section>`;
+      ${seen.length ? `<p class="muted small">Face match ${seen.map(x => Math.round(x.score * 100)).join(" and ")} (42 or more is a strong match). Photo check ${seen.map(x => Math.round(x.live * 100)).join(" and ")} out of 100. The photo check is only a hint.</p>` : ""}</section>`;
   $("#back").onclick = () => show(back);
   $(".chk").onclick = ev => { const b = ev.target.closest("[data-why]"); if (b) { why = b.dataset.why; document.querySelectorAll("[data-why]").forEach(x => x.setAttribute("aria-pressed", x === b)); } };
   $("#ff").onsubmit = async ev => {
