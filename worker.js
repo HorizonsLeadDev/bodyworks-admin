@@ -253,8 +253,8 @@ async function api(req, env, me, col, id, sub, url) {
   // ponytail: read-then-write, like gift codes: two changes to one person's day in the same second could lose one; fine for one front desk
   const change = (c, kind, to, why, by) => { (c.log ||= []).push({ at: new Date().toISOString(), by, kind, from: c[kind]?.at || "", to: to?.at || "", why }); if (to) c[kind] = to; else delete c[kind]; };
   const isFace = v => Array.isArray(v) && v.length === 128 && v.every(Number.isFinite) && v.some(Boolean);
-  const matchFace = async (d, skip) => {
-    const people = (await all(env, "employees")).filter(e => clocksIn(e) && e.id !== skip), saved = await all(env, "faces");
+  const matchFace = async (d, ...skip) => {
+    const people = (await all(env, "employees")).filter(e => clocksIn(e) && !skip.includes(e.id)), saved = await all(env, "faces");
     return who(d, people.map(e => ({ id: e.id, name: e.name, emp: e, faces: saved.find(f => f.id === e.id)?.faces })).filter(p => p.faces));
   };
   if (col === "clock" && method === "POST" && !id) {
@@ -266,16 +266,16 @@ async function api(req, env, me, col, id, sub, url) {
       if (kind === "in" && closed) return fail("The spa is closed, so the owner has to approve a Time In now", 403);
       if (!isFace(d.face) || !isFace(d.side)) return fail("Bad document", 400);
       const face = unit(d.face), m = await matchFace(face);
-      if (alike(face, unit(d.side)) < 0.3) return fail("The face changed during the scan", 409);
+      // 404 means: look again. The turned face has to fit too: the one just seen, or this person's saved ones, which include turned ones
       if (!m.sure) return fail("We could not tell who you are", 404);
+      if (Math.max(...[face, ...m.person.faces].map(f => alike(f, unit(d.side)))) < 0.3) return fail("The face changed during the scan", 404);
       const [key, c] = await open(m.person), mine = { id: m.person.id, name: m.person.name }, shift = c.shift || shiftOf(await all(env, "shifts"), m.person.id, day);
-      if (kind === "out" && !(c.out && c.out.how !== "face") && pick && pick !== shift) return fail(`${m.person.name}, you timed in on the ${shift} shift. Tap Time Out under ${shift === "early" ? "Early" : "Late"} shift.`, 409);
       if (kind === "out" && now < outAt(shift, day)) return fail(`${m.person.name}, the ${shift} shift ends at ${shift === "early" ? "9:00 PM" : "2:00 AM"}. To leave early, tap Ask the owner.`, 403);
       // First in, last out. What the owner set or approved is never changed by a scan.
       if (kind === "in" && c.in) return json({ ...mine, at: c.in.at, already: true });
       if (kind === "in" && isOff(m.person.emp, day)) return fail(`${m.person.name}, today is your day off. If you are working today, ask the owner.`, 403);
       if (kind === "out" && c.out && c.out.how !== "face") return json({ ...mine, at: c.out.at, in: c.in?.at, already: true });
-      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today`, 409);
+      if (kind === "out" && !c.in && !c.ask?.in) return fail(`${m.person.name}, you have no Time In today. Ask the owner to add your times.`, 409);
       c.undo = { kind, at: now, was: c[kind], shift: c.shift || "" };
       if (kind === "in" && pick) c.shift = pick;
       c[kind] = { at, how: "face", score: +m.score.toFixed(3), live: +(+d.live || 0).toFixed(3) };
@@ -310,9 +310,14 @@ async function api(req, env, me, col, id, sub, url) {
     if (method === "PUT") {
       const { faces } = await body();
       if (!Array.isArray(faces) || faces.length < 3 || faces.length > 10 || !faces.every(isFace)) return fail("Bad document", 400);
-      const m = await matchFace(unit(faces[0]), id);
-      if (m.score >= RULES.same) return fail(`This face is already saved as ${m.person.name}`, 409);
-      await put(env, "faces", id, { at: new Date().toISOString(), faces: faces.map(f => Array.from(unit(f), x => +x.toFixed(4))) });
+      // Too close to someone else's face: the same person under two names, or two people who look alike. Only the owner can say
+      // which, so remember who (`like`). `apart` lists the people the owner said are someone else.
+      const old = await get(env, "faces", id) || {}, apart = old.apart || [], m = await matchFace(unit(faces[0]), id, ...apart);
+      if (m.score >= RULES.same) {
+        await put(env, "faces", id, { ...old, like: m.person.id });
+        return fail(`This face looks like ${m.person.name}'s, so it was not saved. If you are two different people, ask the owner to open Employees, tap Edit beside ${emp.name} and allow it.`, 409);
+      }
+      await put(env, "faces", id, { ...(apart.length && { apart }), at: new Date().toISOString(), faces: faces.map(f => Array.from(unit(f), x => +x.toFixed(4))) });
     }
     await del(env, "settings", "addface"); return ok();
   }
@@ -370,10 +375,14 @@ async function api(req, env, me, col, id, sub, url) {
     await put(env, "clock", key, c); return ok();
   }
   if (col === "faces") {
-    if (method === "GET" && !id) return json((await all(env, "faces")).map(({ id, at }) => ({ id, at }))); // who has one, never the numbers
+    if (method === "GET" && !id) return json((await all(env, "faces")).map(({ id, at, like }) => ({ id, at, like }))); // who has one (at) or was refused (like), never the numbers
     if (method === "DELETE" && id) { await del(env, "faces", id); return ok(); }
     if (method === "POST" && id && sub === "ask") {
       const emp = await get(env, "employees", id); if (!clocksIn(emp)) return fail("Pick a therapist or receptionist", 400);
+      // "They are two people": the owner allows this pair, and only the one that was refused
+      const { apart } = await body().catch(() => ({})), f = await get(env, "faces", id);
+      if (apart && f?.like === apart) { const { like, ...rest } = f; await put(env, "faces", id, { ...rest, apart: [...new Set([...(f.apart || []), like])] }); }
+      else if (apart) return fail("Open Employees again, this changed", 409);
       await put(env, "settings", "addface", { emp: id, name: emp.name, until: Date.now() + 30 * 60e3 }); return ok();
     }
   }
